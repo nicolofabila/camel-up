@@ -84,10 +84,10 @@ function usePlayback(view: View) {
   return { shown, hop, moving: moving || view.events.some((e) => e.id >= seen.current), rolling };
 }
 
-/** Your own picks always show, in order; other players' hidden cards fill whatever room is left. */
+/** Nine cards fit. Your own always show, in order; other players' cards fill the rest. */
 function pileCards(bets: View['race'][Pile]) {
-  let room = 66 - 14 * bets.filter((b) => b.camel).length;
-  return bets.filter((b) => b.camel || (room -= 6) >= 0);
+  let room = 9 - bets.filter((b) => b.camel).length;
+  return bets.filter((b) => b.camel || room-- > 0);
 }
 
 export function Race({ view, room, onOver }: { view: View; room: Room; onOver: () => void }) {
@@ -266,7 +266,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
       <div className="piles">{(['winner', 'loser'] as Pile[]).map((pile) => (
         <button key={pile} type="button" className={`pile ${pile} ${plan?.kind === 'race' && plan.pile === pile ? 'on' : ''}`} aria-label={`${free ? 'Bet on' : 'See your bets on'} the race ${pile}, ${view.race[pile].length} bets so far`}
           onClick={() => { if (!free) { setLooking(view.you); return; } setZoom(null); setPlan({ kind: 'race', pile, camel: null }); }}>
-          <span>{pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`pickd ${b.camel}`} role="img" aria-label={`Your bet: ${camelName(b.camel)}`} /> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
+          <span>{pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`back mine ${b.camel}`} role="img" aria-label={`Your bet: ${camelName(b.camel)}`} /> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
         </button>
       ))}</div>
 
