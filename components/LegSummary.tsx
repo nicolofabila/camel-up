@@ -66,7 +66,8 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
       <h1 className={step > 2 ? 'gold bang' : ''} key={step > 2 ? 'b' : 'a'} aria-live="polite">{step > 2 ? `${camelName(s.first)} leads!` : `Leg ${s.leg} finish`}</h1>
       <button type="button" className={`finish at${step}`} ref={stage} onClick={skip} aria-label={`${camelName(s.first)} leads, ${camelName(s.second)} is second. Skip the animation`}>
         <i className="post" />
-        <i className="block one">1</i><i className="block two">2</i>
+        <i className="rays" />
+        <i className="block one" style={{ backgroundImage: `url(/sprites/leg1-${s.first}.png)` }}>1</i><i className="block two" style={{ backgroundImage: `url(/sprites/leg2-${s.second}.png)` }}>2</i>
         {tail && tail !== s.first && tail !== s.second && <span className="runner tail"><Portrait c={tail} /><em>Z</em></span>}
         <span className="runner second"><Portrait c={s.second} /></span>
         <span className="runner first"><Portrait c={s.first} /></span>
