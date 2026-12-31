@@ -22,7 +22,7 @@ it.each([[1280, 632], [1440, 800], [1920, 960], [2560, 1300]])('computer %dx%d g
   const f = fit(w, h, true);
   expect(f.desk && f.wide).toBe(true);
   expect(DESK.cols * f.u).toBeLessThanOrEqual(w + 0.01);
-  expect(2 * trackHalf(f.rows, true, true) + 40).toBeLessThanOrEqual(f.rows);
+  expect(2 * trackHalf(f.rows, true, true, true) + 40 + 30).toBeLessThanOrEqual(f.rows + 0.01);
 });
 it('a small window, or a touch screen, does not', () => {
   expect(fit(700, 800, true).desk).toBe(false);

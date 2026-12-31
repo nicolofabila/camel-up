@@ -128,7 +128,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
     const fit = () => {
       const root = document.documentElement;
       setDesk(root.classList.contains('desk'));
-      setHh(trackHalf(Number(getComputedStyle(root).getPropertyValue('--rows')) || 400, root.classList.contains('wide'), twoRows));
+      setHh(trackHalf(Number(getComputedStyle(root).getPropertyValue('--rows')) || 400, root.classList.contains('wide'), twoRows, root.classList.contains('desk')));
     };
     fit();
     addEventListener('fit', fit);
@@ -270,8 +270,8 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
       <header><h1 onClick={secretTap}>Leg {shown.leg}</h1>{count === 5 && !desk && logBtn}{chat}
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
-      <div className="top" style={{ height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
-        <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : teaming || desk ? count : count + 1}, 1fr)` }}>
+      <div className="top" style={desk ? undefined : { height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
+        <div className="chips" style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 60)))` : `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
           {players.map((p) => {
             const mate = partnerOf(view.teams, p.id);
             const bets = view.tickets.filter((t) => t.owner === p.id);

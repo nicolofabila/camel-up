@@ -166,7 +166,11 @@ body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); } body
 .wide .sheet { --side: 122; }
 
 /* computers: log and chat stay open in a third column */
-.desk .screen:has(> .race) { width: calc(var(--u) * 530); } .desk .screen > .race { padding-right: calc(var(--u) * 153); padding-bottom: calc(var(--u) * 27); } .desk .race .chatbtn { display: none; }
+.desk .screen:has(> .race) { width: calc(var(--u) * 530); } .desk .screen > .race { padding-right: calc(var(--u) * 153); padding-block: calc(var(--u) * 29) calc(var(--u) * 27); }
+/* players run along the top, over the track and the bets */
+.desk .race .top { position: absolute; left: calc(var(--u) * 7); right: calc(var(--u) * 153); top: calc(var(--u) * 6); height: calc(var(--u) * 18); } .desk .race .track { top: calc(50% + var(--u) * 12); } .desk .deal { max-width: calc(var(--u) * 200); }
+.desk .chips { gap: calc(var(--u) * 2); } .desk .chip { padding-inline: calc(var(--u) * 2); }
+.desk .race .chatbtn { display: none; }
 .side { position: absolute; right: calc(var(--u) * 7); top: calc(var(--u) * 7); bottom: calc(var(--u) * 7); width: calc(var(--u) * 139); background: var(--plum); border: calc(var(--u) * 1) solid var(--ink); padding: calc(var(--u) * 5); display: flex; flex-direction: column; gap: calc(var(--u) * 4); font-size: calc(var(--u) * 6); }
 .side h2 { color: var(--gold); font-size: calc(var(--u) * 7); } .side > .scroll { flex: 1 1 0; } .side .chat { flex: 1.2 1 0; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 3); } .side .chat .scroll { flex: 1; display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
 .side .loglist { gap: calc(var(--u) * 2); } .side .who { width: calc(var(--u) * 42); } .side .said > div { max-width: calc(var(--u) * 100); padding: calc(var(--u) * 2) calc(var(--u) * 3); } .side .chat form .btn { flex-basis: calc(var(--u) * 40); min-height: calc(var(--u) * 17); padding: calc(var(--u) * 2) 0 calc(var(--u) * 4); font-size: calc(var(--u) * 6); } .side .chat input { font-size: calc(var(--u) * 6); }

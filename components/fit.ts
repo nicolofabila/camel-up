@@ -18,7 +18,7 @@ export function fit(width: number, height: number, mouse = false) {
 }
 
 /** Half the height of the track's centre line: as tall as the room left over allows. */
-export function trackHalf(rows: number, wide: boolean, twoRows: boolean) {
-  const rest = wide ? 6 : 18 + (twoRows ? 40 : 21) + 107;
-  return Math.round(Math.max(72, Math.min(116, (rows - rest - 40) / 2)));
+export function trackHalf(rows: number, wide: boolean, twoRows: boolean, desk = false) {
+  const rest = desk ? 30 : wide ? 6 : 18 + (twoRows ? 40 : 21) + 107;
+  return Math.floor(Math.max(72, Math.min(116, (rows - rest - 40) / 2)));
 }
