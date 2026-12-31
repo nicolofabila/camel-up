@@ -4,6 +4,9 @@ import { CHAT_MAX, type View } from '@/lib/engine';
 import { Btn, Face } from './bits';
 import { play } from './sound';
 
+/** On a computer the chat sits beside the race, so nothing there is ever unread. */
+const docked = () => !!document.querySelector('.side');
+
 /** Unread count and the message to pop up, for whichever screen is showing. */
 export function useChat(view: View | null) {
   const [open, setOpen] = useState(false);
@@ -22,9 +25,9 @@ export function useChat(view: View | null) {
     heard.current = lastId;
     if (last.who === view?.you) return;
     play('chat');
-    if (!open) setPop(last);
+    if (!open && !docked()) setPop(last);
   }, [code, lastId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { setRead(lastId); setPop(null); } }, [open, lastId]);
+  useEffect(() => { if (open || docked()) { setRead(lastId); setPop(null); } }, [open, lastId]);
   useEffect(() => { if (!pop) return; const t = setTimeout(() => setPop(null), 5000); return () => clearTimeout(t); }, [pop]);
 
   const unread = read === null ? 0 : lines.filter((c) => c.id > read && c.who !== view?.you).length;
@@ -36,12 +39,38 @@ export function ChatPop({ line, open }: { line: View['chat'][number]; open: () =
   return <button type="button" className="pop" key={line.id} onClick={open} aria-live="polite"><Face p={line} /><span><em>{line.name}</em> {line.text}</span></button>;
 }
 
-export function ChatSheet({ view, send, close }: { view: View; send: (text: string) => Promise<boolean>; close: () => void }) {
+type Send = (text: string) => Promise<boolean>;
+
+/** The messages and the box to type in. */
+export function ChatBox({ view, send, fitted }: { view: View; send: Send; fitted?: unknown }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [room, setRoom] = useState<{ height: number; top: number } | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const lastId = view.chat[view.chat.length - 1]?.id;
+  useEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [lastId, fitted]);
+  const submit = async () => {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    if (await send(text)) setText('');
+    setBusy(false);
+  };
+  return <>
+    <ul className="scroll" ref={list}>
+      {!view.chat.length && <li className="lilac">No messages yet. Say hello!</li>}
+      {view.chat.map((c) => (
+        <li key={c.id} className={c.who === view.you ? 'said mine' : 'said'}><Face p={c} /><div><em>{c.who === view.you ? 'You' : c.name}</em><p>{c.text}</p></div></li>
+      ))}
+    </ul>
+    <form className="row" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <input aria-label="Message" placeholder="Message" value={text} maxLength={CHAT_MAX} autoComplete="off" enterKeyHint="send" onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur(); }} />
+      <Btn type="submit" disabled={busy || !text.trim()}>Send</Btn>
+    </form>
+  </>;
+}
+
+export function ChatSheet({ view, send, close }: { view: View; send: Send; close: () => void }) {
+  const [room, setRoom] = useState<{ height: number; top: number } | null>(null);
   // Keep the box you type in above the phone's keyboard.
   useEffect(() => {
     const vv = window.visualViewport;
@@ -51,31 +80,15 @@ export function ChatSheet({ view, send, close }: { view: View; send: (text: stri
     vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
     return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
   }, []);
-  useEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [lastId, room]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, [close]);
-  const submit = async () => {
-    if (busy || !text.trim()) return;
-    setBusy(true);
-    if (await send(text)) setText('');
-    setBusy(false);
-  };
   return (
     <div className="sheet chat" role="dialog" aria-modal="true" aria-label="Chat" style={room ? { height: room.height, top: room.top, bottom: 'auto' } : undefined}>
       <div className="line"><h2>Chat</h2><button type="button" className="link light" onClick={close}>Close</button></div>
-      <ul className="scroll" ref={list}>
-        {!view.chat.length && <li className="lilac">No messages yet. Say hello!</li>}
-        {view.chat.map((c) => (
-          <li key={c.id} className={c.who === view.you ? 'said mine' : 'said'}><Face p={c} /><div><em>{c.who === view.you ? 'You' : c.name}</em><p>{c.text}</p></div></li>
-        ))}
-      </ul>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <input aria-label="Message" placeholder="Message" value={text} maxLength={CHAT_MAX} autoComplete="off" enterKeyHint="send" onChange={(e) => setText(e.target.value)} />
-        <Btn type="submit" disabled={busy || !text.trim()}>Send</Btn>
-      </form>
+      <ChatBox view={view} send={send} fitted={room} />
     </div>
   );
 }

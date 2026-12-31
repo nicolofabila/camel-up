@@ -1,4 +1,4 @@
-"""Draws the nine player characters. Run: python3 tools/make_faces.py (needs Pillow)."""
+"""Draws the nine player characters and nine robots for the bots. Run: python3 tools/make_faces.py (needs Pillow)."""
 from pathlib import Path
 from PIL import Image
 OUT = Path(__file__).resolve().parent.parent / 'public' / 'sprites'
@@ -16,7 +16,16 @@ FACES = [
  ('scorpion', 'd84848', 'ff9880', '902838', "...yaaa... ......aa.. .......aa. aa.....aa. a.a...aaa. aaaaaaaaa. .akaakaaa. .aaaaaaaa. a.a.aa.a.a .........."),
  ('cactus', '40a878', '98e8b0', '207050', "....rr.... ...raar... ...aaaa.a. a..abaa.a. a.akaaka.a aaaaaaaaaa ..aabbaa.. ..aakkaa.. ..aaaaaa.. ..dddddd.."),
 ]
-for i, (name, a, b, d, art) in enumerate(FACES):
+# Robots: three head shapes, and a body colour for each seat.
+HEADS = [
+ "....rr.... ....dd.... .aaaaaaaa. .abbbbbba. dabkbbkbad dabbbbbbad .aaaaaaaa. .akwkwkwa. .aaaaaaaa. ..dddddd..",
+ "r........r d........d aaaaaaaaaa akkkkkkkka akyykkyyka akkkkkkkka aaaaaaaaaa .adddddda. .aaaaaaaa. ...dddd...",
+ "....yy.... ...adda... ..aaaaaa.. .aabbbbaa. .abkkkkba. dabkyykbad dabkkkkbad .aabbbbaa. ..aaaaaa.. ..d.dd.d..",
+]
+BODIES = ['90a8c0', 'd08048', '60c8a0', 'a078d8', 'e0b840', 'd85050', '50a0e0', '98c848', 'e880b0']
+mix = lambda c, to, t: ''.join(f'{round(int(c[i:i + 2], 16) * (1 - t) + to * t):02x}' for i in (0, 2, 4))
+ROBOTS = [(f'robot {i}', c, mix(c, 255, .6), mix(c, 20, .45), HEADS[i % 3]) for i, c in enumerate(BODIES)]
+def draw(file, name, a, b, d, art):
     rows = art.split()
     assert len(rows) == 10 and all(len(r) == 10 for r in rows), name
     pal = {k: hx(v) for k, v in {**BASE, 'a': a, 'b': b, 'd': d}.items()}
@@ -25,4 +34,15 @@ for i, (name, a, b, d, art) in enumerate(FACES):
     for x, y in px:
         for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)): im.putpixel(q, pal['k'])
     for q, c in px.items(): im.putpixel(q, c)
-    im.save(OUT / f'face-{i}.png')
+    im.save(OUT / file)
+
+for i, f in enumerate(FACES): draw(f'face-{i}.png', *f)
+for i, r in enumerate(ROBOTS): draw(f'bot-{i}.png', *r)
+
+crown = "y...y...y yy.yyy.yy yyyyyyyyy yryyryyry yyyyyyyyy".split()
+im = Image.new('RGBA', (11, 7))
+on = {(x + 1, y + 1): hx(BASE[c]) for y, r in enumerate(crown) for x, c in enumerate(r) if c != '.'}
+for x, y in on:
+    for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)): im.putpixel(q, hx(BASE['k']))
+for q, c in on.items(): im.putpixel(q, c)
+im.save(OUT / 'crown.png')

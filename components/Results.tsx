@@ -1,38 +1,8 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { camelName, partnerOf, type Pile, type View } from '@/lib/engine';
-import { BetCard, Btn, Coin, Face, Portrait, signed } from './bits';
+import { camelName, type Pile, type View } from '@/lib/engine';
+import { Btn, Coin, Face, Portrait, signed } from './bits';
 import { play } from './sound';
-
-export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; chat: ReactNode; ready: () => void; busy: boolean; onOver: () => void }) {
-  const s = view.summary!;
-  const over = view.phase === 'over';
-  const me = view.players.find((p) => p.id === view.you);
-  const n = view.players.filter((p) => p.ready).length;
-  return (
-    <div className="results">
-      <div className="corner">{chat}</div>
-      <h1>Leg {s.leg} over</h1>
-      <p className="gold">{camelName(s.first)} leads, then {camelName(s.second)}</p>
-      <div className="stage"><Portrait c={s.first} big /><Portrait c={s.second} /></div>
-      <div className="line"><span>Bets</span><span>Won / Coins</span></div>
-      <ul className="scroll">{s.rows.map((r) => {
-        const p = view.players.find((q) => q.id === r.id);
-        const mateId = partnerOf(view.teams, r.id);
-        const mate = view.players.find((q) => q.id === mateId);
-        return (
-          <li key={r.id} className={r.id === view.you ? 'rowcard me' : 'rowcard'}>
-            <Face p={p} /><span className="who">{r.id === view.you ? 'YOU' : p?.name}{mate && <em>+ {mate.id === view.you ? 'YOU' : mate.name}</em>}</span>
-            <span className="bets">{mate && <span className="bonus" role="img" aria-label={`Partner ${mate.name}, bonus ${r.bonus ?? 0}`}><Face p={mate} />+{r.bonus ?? 0}</span>}{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <i>No bet</i>}</span>
-            <span className={r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'same'}>{signed(r.total)}</span><span className="num"><Coin />{r.coins}</span>
-          </li>
-        );
-      })}</ul>
-      {over ? <Btn onClick={onOver}>Race bets</Btn>
-        : <Btn disabled={busy || me?.ready} sub={`${n} of ${view.players.length} ready`} onClick={ready}>{me?.ready ? 'Waiting' : 'Ready'}</Btn>}
-    </div>
-  );
-}
 
 export function Results({ view, again, leave, chat }: { view: View; chat: ReactNode; again: () => void; leave: () => void }) {
   const f = view.final!;
@@ -101,7 +71,7 @@ function Ranking({ view, again, leave, chat, name }: { view: View; again: () => 
       {finished && <div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i * 0.13) % 1.4}s`, animationDuration: `${1.8 + ((i * 7) % 10) / 8}s` }} />)}</div>}
       <h1 className="gold" aria-live="polite">{!finished ? (next === 0 ? 'The winner is' : 'Final ranking') : top.length > 1 ? 'A tie!' : top[0].id === view.you ? 'You win!' : `${top[0].name} wins!`}</h1>
       <div className="podium">{[1, 0, 2].map((i) => ranked[i] && (
-        <div key={i} className={isOut(i) ? `rise r${i + 1}` : 'unseen'}><Face p={ranked[i]} /><span className={ranked[i].id === view.you ? 'gold' : ''}>{name(ranked[i].id)}</span><span className="num"><Coin />{ranked[i].coins}</span><div className={`step s${i + 1}`}>{place(ranked[i].coins)}</div></div>
+        <div key={i} className={isOut(i) ? `rise r${i + 1}` : 'unseen'}>{i === 0 && <i className="rays" />}<span className="wearer">{place(ranked[i].coins) === 1 && <i className="crown" />}<Face p={ranked[i]} /></span><span className={ranked[i].id === view.you ? 'gold' : ''}>{name(ranked[i].id)}</span><span className="num"><Coin />{ranked[i].coins}</span><div className={`step s${i + 1}`}>{place(ranked[i].coins)}</div></div>
       ))}</div>
       <ul className="scroll">{ranked.slice(3).map((p, i) => (
         <li key={p.id} className={`rowcard ${p.id === view.you ? 'me' : ''} ${isOut(i + 3) ? 'slide' : 'unseen'}`}><i>{place(p.coins)}</i><Face p={p} /><span className="who wide">{name(p.id)}</span><span className="num"><Coin />{p.coins}</span></li>
