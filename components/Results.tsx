@@ -20,7 +20,7 @@ export function LegSummary({ view, ready, busy, onOver }: { view: View; ready: (
         return (
           <li key={r.id} className={r.id === view.you ? 'rowcard me' : 'rowcard'}>
             <Face p={p} /><span className="who">{r.id === view.you ? 'YOU' : p?.name}</span>
-            <span className="bets">{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <i>No bet</i>}</span>
+            <span className="bets">{!!r.bonus && <span className="bonus">Team +{r.bonus}</span>}{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : !r.bonus && <i>No bet</i>}</span>
             <span className={r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'same'}>{signed(r.total)}</span><span className="num"><Coin />{r.coins}</span>
           </li>
         );

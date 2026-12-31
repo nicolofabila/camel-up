@@ -91,6 +91,35 @@ describe('turns and bets', () => {
   });
 });
 
+describe('partners', () => {
+  it('needs four players, one partner each per leg', () => {
+    expect(() => g.act(room(3), 'p0', { type: 'team', id: 'p1' }, 0, seeded(1))).toThrow('cannot team up');
+    const s = room(4);
+    g.act(s, 'p0', { type: 'team', id: 'p1' }, 0, seeded(1));
+    expect(s.turn).toBe(1);
+    expect(() => g.act(s, 'p1', { type: 'team', id: 'p2' }, 0, seeded(1))).toThrow('cannot team up');
+    g.act(s, 'p1', { type: 'roll' }, 0, seeded(1));
+    expect(() => g.act(s, 'p2', { type: 'team', id: 'p2' }, 0, seeded(1))).toThrow('cannot team up');
+    expect(() => g.act(s, 'p2', { type: 'team', id: 'p0' }, 0, seeded(1))).toThrow('cannot team up');
+    g.act(s, 'p2', { type: 'team', id: 'p3' }, 0, seeded(1));
+  });
+  it('shares only the best winning bet, then resets', () => {
+    const s = room(4);
+    s.board = board({ 9: ['pink', 'green', 'yellow', 'blue'], 4: ['red'], 2: ['white', 'black'] });
+    s.dice = (['blue', 'yellow', 'green', 'pink'] as const).map((camel) => ({ camel, n: 1 }));
+    s.teams = [['p0', 'p1']];
+    s.tickets = [{ owner: 'p0', camel: 'blue', value: 5 }, { owner: 'p0', camel: 'yellow', value: 5 }, { owner: 'p1', camel: 'pink', value: 5 }];
+    for (const p of s.players) p.coins = 10;
+    // Whatever rolls last starts behind the leaders and stays there.
+    g.act(s, 'p0', { type: 'roll' }, 0, seeded(5));
+    const row = (id: string) => s.summary!.rows.find((r) => r.id === id)!;
+    expect([row('p0').bonus, row('p0').coins]).toEqual([0, 10 + 1 + 5 + 1]);
+    expect([row('p1').bonus, row('p1').coins]).toEqual([5, 10 - 1 + 5]);
+    for (const p of s.players) g.act(s, p.id, { type: 'ready' }, 1, seeded(1));
+    expect(s.teams).toEqual([]);
+  });
+});
+
 describe('rooms', () => {
   it('hides tokens and other players race bets', () => {
     const s = room();

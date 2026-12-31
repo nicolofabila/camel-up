@@ -2,6 +2,7 @@ import { isSleeper, SPACES, type Board, type Camel } from '@/lib/engine';
 
 export const W = 195;            // the whole screen is 195 logical pixels wide
 const HW = 74, R = 54, BAND = 18;
+export const DENSITY = 4;        // canvas pixels per logical pixel, so shrunken stacks stay crisp
 export const PITCH = 11;         // how much each extra camel adds to a stack
 const OFF = 8;                   // sprite origin inside its sheet, see tools/make_sprites.py
 const INK = '#201028';
@@ -66,12 +67,18 @@ export async function loadSheets(): Promise<Sheets> {
   return out;
 }
 
-/** (x, y) is where the middle of the bottom camel's feet stand. */
-export function drawStack(ctx: CanvasRenderingContext2D, s: Sheets, stack: Camel[], x: number, y: number, pitch = PITCH) {
-  const put = (name: string, c: Camel, j: number) =>
-    ctx.drawImage(s[name], Math.round(x - (isSleeper(c) ? 10 : 15)) - OFF, Math.round(y - 17 - j * pitch) - OFF);
-  stack.forEach((c, j) => { if (isSleeper(c)) put(`${c}-glow`, c, j); });
-  stack.forEach((c, j) => put(c, c, j));
+/**
+ * (x, y) is where the bottom camel's feet stand. Every camel in a stack shares one origin and the exact
+ * PITCH, because that is what makes each hump slot between the legs above, whichever way they face.
+ */
+export function drawStack(ctx: CanvasRenderingContext2D, s: Sheets, stack: Camel[], x: number, y: number, scale = 1) {
+  const origin = stack.every(isSleeper) ? 10 : 15;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y)); ctx.scale(scale, scale);
+  const put = (name: string, j: number) => ctx.drawImage(s[name], -origin - OFF, -17 - j * PITCH - OFF);
+  stack.forEach((c, j) => { if (isSleeper(c)) put(`${c}-glow`, j); });
+  stack.forEach((c, j) => put(c, j));
+  ctx.restore();
 }
 
 const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
@@ -80,11 +87,12 @@ const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
   ctx.fillRect(x + 4, y - 1, 7, 3);
 };
 
-/** Tall stacks close up a little, and near the top edge they stand lower so nobody is cut off. */
+/** Near the top edge a stack stands a little lower; if it is still too tall there, the whole stack shrinks. */
 function layout(g: Geo, pos: number, n: number) {
   const [x, y] = g.centre(pos);
-  const pitch = n <= 3 ? PITCH : n === 4 ? 9 : 7;
-  return { x, y: Math.max(y + 10, 24 + (n - 1) * pitch), pitch };
+  const tall = 24 + (n - 1) * PITCH;
+  const feet = Math.min(Math.max(y + 10, tall), Math.max(y + 10, 50));
+  return { x, y: feet, scale: Math.min(1, feet / tall) };
 }
 
 export type Hop = { group: Camel[]; pos: number; lift: number };
@@ -92,8 +100,8 @@ export function drawCamels(ctx: CanvasRenderingContext2D, s: Sheets, g: Geo, boa
   const spots = board.map((stack, i) => ({ stack, pos: i })).filter((q) => q.stack.length)
     .map((q) => ({ ...q, ...layout(g, q.pos, q.stack.length) })).sort((a, b) => a.y - b.y);
   for (const q of spots) {
-    drawStack(ctx, s, q.stack, q.x, q.y, q.pitch);
-    if (isSleeper(q.stack[0])) arrow(ctx, Math.round(q.x) - 5, Math.round(q.y) + 4);
+    drawStack(ctx, s, q.stack, q.x, q.y, q.scale);
+    if (isSleeper(q.stack[0]) && q.y <= g.centre(q.pos)[1] + 12) arrow(ctx, Math.round(q.x) - 5, Math.round(q.y) + 4);
   }
-  if (hop) { const q = layout(g, hop.pos, hop.group.length); drawStack(ctx, s, hop.group, q.x, q.y - hop.lift, q.pitch); }
+  if (hop) { const q = layout(g, hop.pos, hop.group.length); drawStack(ctx, s, hop.group, q.x, q.y - hop.lift, q.scale); }
 }
