@@ -109,6 +109,19 @@ describe('chat', () => {
   });
 });
 
+describe('odds', () => {
+  it('adds up, and is certain when the leader cannot be caught', () => {
+    const s = room(3);
+    s.board = board({ 9: ['blue'], 5: ['pink', 'green'], 1: ['yellow'], 2: ['red'], 15: ['white', 'black'] });
+    s.dice = (['blue', 'yellow', 'green', 'pink'] as const).map((camel) => ({ camel, n: 1 }));
+    const o = g.oddsFor(s, [], seeded(3));
+    const sum = (k: 'first' | 'second' | 'win' | 'lose') => Object.values(o).reduce((a, q) => a + q[k], 0);
+    for (const k of ['first', 'second', 'win', 'lose'] as const) expect(sum(k)).toBeCloseTo(1);
+    expect(o.blue.first).toBeCloseTo(1);
+    expect(o.blue.win).toBeGreaterThan(o.yellow.win);
+  });
+});
+
 describe('partners', () => {
   it('needs four players, one partner each per leg', () => {
     expect(() => g.act(room(3), 'p0', { type: 'team', id: 'p1' }, 0, seeded(1))).toThrow('cannot team up');
