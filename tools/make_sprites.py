@@ -60,6 +60,7 @@ for k in P:
     px, f = sprite(k, k in SL)
     fills[k] = f
     save(px, k)
+    save(px, k + '-mini', (-9, -8, 33, 19))
     if k in SL:
         glow = {(x + a, y + b): hx('a8f0ff') for x, y in px for a in (-1, 0, 1) for b in (-1, 0, 1)}
         save(glow, k + '-glow')

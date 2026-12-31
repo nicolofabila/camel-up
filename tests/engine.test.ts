@@ -91,6 +91,53 @@ describe('turns and bets', () => {
   });
 });
 
+describe('chat', () => {
+  it('works in any phase, tidies text, slows spam and never touches the turn', () => {
+    const s = room(3);
+    const before = [s.turn, s.turnAt];
+    g.act(s, 'p2', { type: 'chat', text: '  hi\n\u202Ethere  ' }, 1000, seeded(1));
+    expect(s.chat[0]).toMatchObject({ who: 'p2', text: 'hi there' });
+    expect([s.turn, s.turnAt]).toEqual(before);
+    expect(() => g.act(s, 'p2', { type: 'chat', text: 'again' }, 1200, seeded(1))).toThrow('One message');
+    expect(() => g.act(s, 'p1', { type: 'chat', text: '   ' }, 1200, seeded(1))).toThrow('Write a message');
+    expect(() => g.act(s, 'p1', { type: 'chat', text: 5 as never }, 1200, seeded(1))).toThrow('Write a message');
+    s.phase = 'over';
+    for (let i = 0; i < 60; i++) g.act(s, 'p1', { type: 'chat', text: 'x'.repeat(200) }, 2000 + i * 1000, seeded(1));
+    expect(s.chat.length).toBe(40);
+    expect(s.chat.at(-1)!.text.length).toBe(g.CHAT_MAX);
+    expect(s.chat.at(-1)!.id).toBe(61);
+  });
+});
+
+describe('partners', () => {
+  it('needs four players, one partner each per leg', () => {
+    expect(() => g.act(room(3), 'p0', { type: 'team', id: 'p1' }, 0, seeded(1))).toThrow('cannot team up');
+    const s = room(4);
+    g.act(s, 'p0', { type: 'team', id: 'p1' }, 0, seeded(1));
+    expect(s.turn).toBe(1);
+    expect(() => g.act(s, 'p1', { type: 'team', id: 'p2' }, 0, seeded(1))).toThrow('cannot team up');
+    g.act(s, 'p1', { type: 'roll' }, 0, seeded(1));
+    expect(() => g.act(s, 'p2', { type: 'team', id: 'p2' }, 0, seeded(1))).toThrow('cannot team up');
+    expect(() => g.act(s, 'p2', { type: 'team', id: 'p0' }, 0, seeded(1))).toThrow('cannot team up');
+    g.act(s, 'p2', { type: 'team', id: 'p3' }, 0, seeded(1));
+  });
+  it('shares only the best winning bet, then resets', () => {
+    const s = room(4);
+    s.board = board({ 9: ['pink', 'green', 'yellow', 'blue'], 4: ['red'], 2: ['white', 'black'] });
+    s.dice = (['blue', 'yellow', 'green', 'pink'] as const).map((camel) => ({ camel, n: 1 }));
+    s.teams = [['p0', 'p1']];
+    s.tickets = [{ owner: 'p0', camel: 'blue', value: 5 }, { owner: 'p0', camel: 'yellow', value: 5 }, { owner: 'p1', camel: 'pink', value: 5 }];
+    for (const p of s.players) p.coins = 10;
+    // Whatever rolls last starts behind the leaders and stays there.
+    g.act(s, 'p0', { type: 'roll' }, 0, seeded(5));
+    const row = (id: string) => s.summary!.rows.find((r) => r.id === id)!;
+    expect([row('p0').bonus, row('p0').coins]).toEqual([0, 10 + 1 + 5 + 1]);
+    expect([row('p1').bonus, row('p1').coins]).toEqual([5, 10 - 1 + 5]);
+    for (const p of s.players) g.act(s, p.id, { type: 'ready' }, 1, seeded(1));
+    expect(s.teams).toEqual([]);
+  });
+});
+
 describe('rooms', () => {
   it('hides tokens and other players race bets', () => {
     const s = room();
@@ -106,6 +153,7 @@ describe('rooms', () => {
     const s = g.createRoom('TEST', 'a', 'a', 'Annabel', 0);
     for (let i = 1; i < 9; i++) g.joinRoom(s, 'q' + i, 'x', 'Anna' + i);
     expect(new Set(s.players.map((p) => p.tag)).size).toBe(9);
+    expect(new Set(s.players.map((p) => p.face)).size).toBe(9);
     expect(() => g.joinRoom(s, 'z', 'z', 'Zed')).toThrow('full');
   });
   it('passes the host on and lets a bot take over', () => {
@@ -118,7 +166,7 @@ describe('rooms', () => {
     expect(() => g.act(s, 'p1', { type: 'remove', id: 'p2' }, 0, seeded(1))).toThrow('Only the host');
     g.act(s, 'p0', { type: 'remove', id: 'p2' }, 0, seeded(1));
     expect([s.players.length, s.players[2].bot, s.players[2].token]).toEqual([3, 'easy', '']);
-    expect(s.log.at(-1)).toContain('was kicked');
+    expect(s.log.at(-1)).toMatchObject({ who: 'p2', text: 'was kicked' });
   });
   it('does not hold up the next leg when the last unready player is kicked', () => {
     const s = room(2);

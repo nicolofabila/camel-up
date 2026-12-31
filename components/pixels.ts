@@ -2,6 +2,7 @@ import { isSleeper, SPACES, type Board, type Camel } from '@/lib/engine';
 
 export const W = 195;            // the whole screen is 195 logical pixels wide
 const HW = 74, R = 54, BAND = 18;
+export const DENSITY = 4;        // canvas pixels per logical pixel, so shrunken stacks stay crisp
 export const PITCH = 11;         // how much each extra camel adds to a stack
 const OFF = 8;                   // sprite origin inside its sheet, see tools/make_sprites.py
 const INK = '#201028';
@@ -66,34 +67,106 @@ export async function loadSheets(): Promise<Sheets> {
   return out;
 }
 
-/** (x, y) is where the middle of the bottom camel's feet stand. */
-export function drawStack(ctx: CanvasRenderingContext2D, s: Sheets, stack: Camel[], x: number, y: number, pitch = PITCH) {
-  const put = (name: string, c: Camel, j: number) =>
-    ctx.drawImage(s[name], Math.round(x - (isSleeper(c) ? 10 : 15)) - OFF, Math.round(y - 17 - j * pitch) - OFF);
-  stack.forEach((c, j) => { if (isSleeper(c)) put(`${c}-glow`, c, j); });
-  stack.forEach((c, j) => put(c, c, j));
+/** Racers face right over the top and down the right side, then left along the bottom and up the left side. */
+type Face = 1 | -1;
+const facing = (dx: number, dy: number): Face => (Math.abs(dx) > 0.01 ? (dx > 0 ? 1 : -1) : dy > 0 ? 1 : -1);
+
+/**
+ * (x, y) is where the bottom camel's feet stand. Every camel in a stack shares one origin and the exact
+ * PITCH, because that is what makes each hump slot between the legs above, whichever way they face.
+ * The art itself is only ever mirrored, never bent or rotated.
+ */
+export function drawStack(ctx: CanvasRenderingContext2D, s: Sheets, stack: Camel[], x: number, y: number, scale = 1, face: Face = 1) {
+  const left = -(stack.every(isSleeper) ? 10 : 15) - OFF;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y)); ctx.scale(scale * face, scale);
+  const put = (name: string, j: number) => ctx.drawImage(s[name], left, -17 - j * PITCH - OFF);
+  stack.forEach((c, j) => { if (isSleeper(c)) put(`${c}-glow`, j); });
+  stack.forEach((c, j) => put(c, j));
+  ctx.restore();
 }
 
-const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+/** A small arrow centred on (x, y), pointing along whichever axis is stronger. */
+const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number) => {
   ctx.fillStyle = '#d02840';
-  for (let q = 0; q < 4; q++) ctx.fillRect(x + q, y - q, 1, 2 * q + 1);
-  ctx.fillRect(x + 4, y - 1, 7, 3);
+  const flat = Math.abs(dx) >= Math.abs(dy), way = (flat ? dx : dy) > 0 ? 1 : -1;
+  for (let q = -5; q <= 5; q++) {
+    const half = q >= 2 ? 5 - q : 1;
+    if (flat) ctx.fillRect(x + q * way, y - half, 1, 2 * half + 1); else ctx.fillRect(x - half, y + q * way, 2 * half + 1, 1);
+  }
 };
 
-/** Tall stacks close up a little, and near the top edge they stand lower so nobody is cut off. */
+/** Near the top edge a stack stands a little lower; if it is still too tall there, the whole stack shrinks. */
 function layout(g: Geo, pos: number, n: number) {
-  const [x, y] = g.centre(pos);
-  const pitch = n <= 3 ? PITCH : n === 4 ? 9 : 7;
-  return { x, y: Math.max(y + 10, 24 + (n - 1) * pitch), pitch };
+  const [x, y, dx, dy] = g.centre(pos);
+  const tall = 24 + (n - 1) * PITCH;
+  const feet = Math.min(Math.max(y + 10, tall), Math.max(y + 10, 57));
+  return { x, y: feet, scale: Math.min(1, feet / tall), face: facing(dx, dy), dx, dy };
+}
+
+/** Something standing on the track: a stack, or a push tile (no camels). */
+export type Spot = { pos: number; stack: Camel[]; x: number; y: number; scale: number; face: Face; dx: number; dy: number; moved: boolean };
+type Box = { l: number; r: number; t: number; b: number };
+const STEPS = [7, 10, 13], EDGE = 18; // how far neighbours step aside, and how close to the screen edge they may stand
+const box = (q: Spot): Box => {
+  const half = (q.stack.length ? 15 : 11) * q.scale, tall = (q.stack.length ? 24 + (q.stack.length - 1) * PITCH : 20) * q.scale;
+  return { l: q.x - half, r: q.x + half, t: q.y - tall, b: q.y };
+};
+const heads = (q: Spot): Box[] => q.stack.map((c, j) => {
+  const x = q.x + 13 * q.scale * q.face * (isSleeper(c) ? -1 : 1), t = q.y - (24 + j * PITCH) * q.scale;
+  return { l: x - 4 * q.scale, r: x + 4 * q.scale, t, b: t + 11 * q.scale };
+});
+const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+/** How much of `back` is behind `front`, from 0 to 1. */
+export function hidden(front: Spot, back: Spot): number {
+  const b = box(back);
+  return shared(box(front), b) / ((b.r - b.l) * Math.min(b.b - b.t, 24));
+}
+/** The most covered head in `back`, from 0 to 1. */
+export function headHidden(front: Spot, back: Spot): number {
+  return Math.max(0, ...heads(back).map((h) => shared(box(front), h) / ((h.r - h.l) * (h.b - h.t))));
+}
+/**
+ * Where everything stands, back to front. Neighbours may overlap, but when a stack would hide the camel or tile
+ * behind it, the two step slightly apart sideways, whichever way round shows the most. Sizes never change here.
+ */
+export function arrange(g: Geo, board: Board, tiles: number[]): Spot[] {
+  const spots: Spot[] = board.flatMap((stack, pos) => (stack.length ? [{ pos, stack, moved: false, ...layout(g, pos, stack.length) }] : []));
+  for (const pos of tiles) {
+    if (board[pos]?.length) continue;
+    const [x, y, dx, dy] = g.centre(pos);
+    spots.push({ pos, stack: [], x, y: y + 10, scale: 1, face: 1, dx, dy, moved: false });
+  }
+  spots.sort((a, b) => b.y - a.y);
+  const clamp = (x: number) => Math.min(W - EDGE, Math.max(EDGE, x));
+  const blocked = (front: Spot, back: Spot) => hidden(front, back) > 0.3 || headHidden(front, back) > 0.3;
+  spots.forEach((back, i) => {
+    for (let j = i - 1; j >= 0; j--) {
+      const front = spots[j];
+      if (!front.stack.length || back.moved || !blocked(front, back)) continue;
+      const options = STEPS.flatMap((step) => [1, -1].map((side) => {
+        // Whatever one cannot step because of the screen edge, the other steps instead.
+        const want = front.moved ? front.x : front.x - side * step, fx = front.moved ? front.x : clamp(want);
+        const bx = clamp(back.x + side * (step + Math.abs(want - fx)));
+        const spare = Math.abs(back.x + side * step - bx) * (Math.abs(bx - back.x) < step ? 1 : 0);
+        const f = { ...front, x: front.moved ? fx : clamp(fx - side * spare) }, b = { ...back, x: bx };
+        const rest = spots.slice(0, i).filter((q) => q !== front && q.stack.length);
+        return { fx: f.x, bx, cost: [f, ...rest].reduce((n, q) => n + 2 * headHidden(q, b) + 0.3 * hidden(q, b), step / 20) };
+      }));
+      // Longer steps cost more, so they are only taken where a short one would leave a head covered.
+      const best = options.reduce((a, o) => (o.cost < a.cost ? o : a));
+      front.x = best.fx; back.x = best.bx; front.moved = back.moved = true;
+    }
+  });
+  return spots.reverse();
 }
 
 export type Hop = { group: Camel[]; pos: number; lift: number };
-export function drawCamels(ctx: CanvasRenderingContext2D, s: Sheets, g: Geo, board: Board, hop: Hop | null) {
-  const spots = board.map((stack, i) => ({ stack, pos: i })).filter((q) => q.stack.length)
-    .map((q) => ({ ...q, ...layout(g, q.pos, q.stack.length) })).sort((a, b) => a.y - b.y);
+export function drawCamels(ctx: CanvasRenderingContext2D, s: Sheets, g: Geo, spots: Spot[], hop: Hop | null) {
   for (const q of spots) {
-    drawStack(ctx, s, q.stack, q.x, q.y, q.pitch);
-    if (isSleeper(q.stack[0])) arrow(ctx, Math.round(q.x) - 5, Math.round(q.y) + 4);
+    if (!q.stack.length) continue;
+    drawStack(ctx, s, q.stack, q.x, q.y, q.scale, q.face);
+    if (isSleeper(q.stack[0]) && q.y <= g.centre(q.pos)[1] + 12) arrow(ctx, Math.round(q.x), Math.round(q.y) + 4 + Math.round(Math.abs(q.dy) * 3), -q.dx, -q.dy);
   }
-  if (hop) { const q = layout(g, hop.pos, hop.group.length); drawStack(ctx, s, hop.group, q.x, q.y - hop.lift, q.pitch); }
+  if (hop) { const q = layout(g, hop.pos, hop.group.length); drawStack(ctx, s, hop.group, q.x, q.y - hop.lift, q.scale, q.face); }
 }

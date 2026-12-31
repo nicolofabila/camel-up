@@ -82,8 +82,18 @@ export function useRoom() {
     if (r.ok) accept(r.data.view); else { setError(r.data?.error ?? 'No connection, try again'); void poll(); }
   }), [accept, drop, once, poll]);
 
+  /** Chat never waits for, or blocks, a move in progress. */
+  const chat = useCallback(async (text: string) => {
+    const s = seat.current;
+    if (!s) return false;
+    const r = await call(`/api/rooms/${s.code}`, s, { type: 'chat', text });
+    if (seat.current !== s) return false;
+    if (r.ok) accept(r.data.view); else setError(r.data?.error ?? 'No connection, try again');
+    return r.ok;
+  }, [accept]);
+
   return {
-    view, error, setError, offline, busy, ready, skew, send,
+    chat, view, error, setError, offline, busy, ready, skew, send,
     create: (name: string) => enter('/api/rooms', { name }),
     join: (code: string, name: string) => enter(`/api/rooms/${encodeURIComponent(code)}`, { type: 'join', name }),
   };

@@ -1,24 +1,26 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  camelName, DICE_PER_LEG, FINISH, isSleeper, nextTicket, NUDGE_MS, RACERS, SPACES, TICKETS, tileSpaces,
+  camelName, DICE_PER_LEG, FINISH, isSleeper, openPartners, partnerOf, nextTicket, NUDGE_MS, RACERS, SPACES, TEAM_MIN, TICKETS, tileSpaces,
   type Board, type Pile, type Racer, type RollEvent, type Rolled, type View,
 } from '@/lib/engine';
 import type { Room } from './App';
-import { Btn, Coin, Head, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { BetCard, Btn, Coin, Face, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { trackHalf } from './fit';
+import { LogList, What } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
-import { drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
+import { arrange, DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
 import { LegSummary } from './Results';
 import { play, setSound, soundOn } from './sound';
 
-type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number> };
-type Plan = { kind: 'leg'; camel: Racer } | { kind: 'race'; pile: Pile; camel: Racer | null } | { kind: 'tile'; space: number | null; dir: 1 | -1 } | null;
+type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number>; log: View['log'] };
+type Plan = { kind: 'leg'; camel: Racer } | { kind: 'race'; pile: Pile; camel: Racer | null } | { kind: 'tile'; space: number | null; dir: 1 | -1 } | { kind: 'team'; id: string | null } | null;
 
 /** Plays rolls back one at a time, so nobody misses a move between updates. */
 function usePlayback(view: View) {
   const settled = useCallback((v: View): Shown => {
     const e = v.dice.length ? v.events[v.events.length - 1] : undefined;
-    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg, coins: Object.fromEntries(v.players.map((p) => [p.id, p.coins])) };
+    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg, coins: Object.fromEntries(v.players.map((p) => [p.id, p.coins])), log: v.log };
   }, []);
   const [shown, setShown] = useState(() => settled(view));
   const [hop, setHop] = useState<Hop | null>(null);
@@ -79,10 +81,17 @@ function usePlayback(view: View) {
       if (live.current) { setShown(settled(latest.current)); setMoving(false); }
     })();
   }, [view, settled]);
-  return { shown, hop, moving, rolling };
+  // A roll that has arrived but not started playing already counts as moving.
+  return { shown, hop, moving: moving || view.events.some((e) => e.id >= seen.current), rolling };
 }
 
-export function Race({ view, room, onOver }: { view: View; room: Room; onOver: () => void }) {
+/** Nine cards fit. Your own always show, in order; other players' cards fill the rest. */
+function pileCards(bets: View['race'][Pile]) {
+  let room = 9 - bets.filter((b) => b.camel).length;
+  return bets.filter((b) => b.camel || room-- > 0);
+}
+
+export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode; room: Room; onOver: () => void }) {
   const { shown, hop, moving, rolling } = usePlayback(view);
   const [thrown, setThrown] = useState(false);       // my tap, before the server answers
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -91,6 +100,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const [plan, setPlan] = useState<Plan>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [panel, setPanel] = useState<'log' | 'menu' | 'rules' | 'kick' | null>(null);
+  const [looking, setLooking] = useState<string | null>(null);
   const [sound, setSoundState] = useState(true);
   const [clock, setClock] = useState(0);
 
@@ -105,16 +115,21 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   useEffect(() => { void loadSheets().then(setSheets); setSoundState(soundOn()); }, []);
   useEffect(() => {
     const fit = () => {
-      const rows = Number(getComputedStyle(document.documentElement).getPropertyValue('--rows')) || 400;
-      const rest = 18 + (twoRows ? 30 : 16) + 100;
-      setHh(Math.round(Math.max(72, Math.min(116, (rows - rest - 40) / 2))));
+      const root = document.documentElement;
+      setHh(trackHalf(Number(getComputedStyle(root).getPropertyValue('--rows')) || 400, root.classList.contains('wide'), twoRows));
     };
     fit();
     addEventListener('fit', fit);
     return () => removeEventListener('fit', fit);
   }, [twoRows]);
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 500); setClock(Date.now()); return () => clearInterval(t); }, []);
-  useEffect(() => { if (!mine) setPlan(null); else { play('turn'); navigator.vibrate?.(40); } }, [mine]);
+  useEffect(() => { if (!mine) setPlan(null); }, [mine]);
+  // Changes once per turn, and only after any dice and camel movement has finished.
+  const turnKey = view.phase === 'play' && !moving ? `${view.leg}:${turn.id}` : '';
+  useEffect(() => {
+    if (!turnKey) return;
+    if (turnKey.endsWith(`:${view.you}`)) { play('turn'); navigator.vibrate?.(40); } else play('next');
+  }, [turnKey, view.you]);
 
   const geo = useMemo(() => geometry(hh), [hh]);
   const base = useMemo(() => {
@@ -127,14 +142,15 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx || !base || !sheets) return;
+    ctx.setTransform(DENSITY, 0, 0, DENSITY, 0, 0); ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, W, geo.height); ctx.drawImage(base, 0, 0);
     ctx.globalAlpha = placing ? 0.4 : 1;
-    drawCamels(ctx, sheets, geo, shown.board, hop);
+    drawCamels(ctx, sheets, geo, arrange(geo, shown.board, view.tiles.map((t) => t.space)), hop);
     ctx.globalAlpha = 1;
-  }, [base, geo, sheets, shown, hop, placing]);
+  }, [base, geo, sheets, shown, hop, placing, view.tiles]);
 
   if ((view.phase === 'summary' || view.phase === 'over') && !moving && !hop)
-    return <LegSummary view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
+    return <LegSummary chat={chat} view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
 
   const send: typeof room.send = async (a) => { await room.send(a); setPlan(null); setZoom(null); };
   const spaces = placing ? tileSpaces(view.board, view.tiles, view.you) : [];
@@ -142,6 +158,11 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const left = view.timer && !turn.bot ? Math.max(0, Math.ceil(view.timer - elapsed / 1000)) : null;
   const until = (players.findIndex((p) => p.id === view.you) - view.turn + count) % count || count;
   const yours = view.tickets.filter((t) => t.owner === view.you);
+  const tileSpot = (space: number) => {
+    const q = stood.find((e) => e.pos === space && !e.stack.length);
+    return q ? { left: `calc(var(--u) * ${q.x})`, top: `calc(var(--u) * ${q.y - 10})` } : spot(space);
+  };
+  const stood = arrange(geo, shown.board, view.tiles.map((t) => t.space));
   const spot = (space: number) => { const [x, y] = geo.centre(space); return { left: `calc(var(--u) * ${x})`, top: `calc(var(--u) * ${y})` }; };
   const stackAt = (s: number) => shown.board[s] ?? [];
   const zoomed = zoom !== null ? stackAt(zoom) : [];
@@ -149,6 +170,17 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
 
   const onNow = rolling ? rolling.player : turn.id;
   const showing = rolling || (thrown && mine);
+
+  const mates = openPartners(view, view.you);
+  const face = (id: string | null) => players.find((p) => p.id === id);
+  // The latest move, when it was not a roll: a bet, a tile or a new team.
+  const latest = shown.log[shown.log.length - 1];
+  const news = latest?.who && ['leg', 'race', 'tile', 'team'].includes(latest.kind) ? latest : null;
+  const seen = players.find((p) => p.id === looking);
+  const theirs = view.tickets.filter((t) => t.owner === looking);
+
+  const teaming = plan?.kind === 'team';
+  const partner = plan?.kind === 'team' ? plan.id : null;
 
   let centre;
   if (showing) centre = <>
@@ -172,7 +204,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     <Btn disabled={!free || !plan.space} onClick={() => plan.space && send({ type: 'tile', space: plan.space, dir: plan.dir })}>Place</Btn>
     <Btn tone="dark" onClick={() => setPlan(null)}>Cancel</Btn>
   </>;
-  else if (plan) centre = <>
+  else if (plan && !teaming) centre = <>
     <span className="gold">{plan.kind === 'leg' ? 'Leg bet' : `Secret ${plan.pile}`}</span>
     {plan.camel ? <Portrait c={plan.camel} /> : <span>Pick a camel</span>}
     <Btn disabled={!free || !plan.camel} onClick={() => plan.camel && send(plan.kind === 'leg' ? { type: 'leg', camel: plan.camel } : { type: 'race', pile: plan.pile, camel: plan.camel })}>
@@ -180,39 +212,67 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     <Btn tone="dark" onClick={() => setPlan(null)}>Back</Btn>
   </>;
   else centre = <>
-    <span>{shown.last ? `${tag(shown.last.player)} rolled` : 'New leg'}</span>
-    <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span>
+    {news ? <div className="news" key={shown.log.length + news.kind + news.who}><Face p={face(news.who!)} /><span>{tag(news.who!)}</span><What e={news} mate={face(news.mate ?? null)} /></div> : <>
+      <span>{shown.last ? `${tag(shown.last.player)} rolled` : 'New leg'}</span>
+      <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span></>}
     <div className="dice">{Array.from({ length: DICE_PER_LEG }, (_, i) => <DieFace key={i} d={shown.dice[i]} fresh={i === shown.dice.length - 1} />)}</div>
     {mine ? <>
-      <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
-      <Btn tone="cream" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
+      <Btn className="roll" disabled={!free} sub="+1 coin" onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
+      <div className="row duo">
+        <Btn tone="cream" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
+        {count >= TEAM_MIN && <Btn tone="cream" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
+      </div>
     </> : <div className="waiting" aria-live="polite">
-      {moving ? null : <><b>{turn.tag}&apos;s turn</b>
+      {moving ? null : <><span className="namely"><Face p={turn} /><b>{turn.tag}&apos;s turn</b></span>
         <span className="gold">{until === 1 ? 'You are next' : `You play in ${until}`}</span>
-        {left !== null && <span className="lilac">{left}s</span>}
         {!turn.bot && !view.timer && elapsed > NUDGE_MS && <Btn tone="dark" onClick={() => room.send({ type: 'nudge' })}>Roll for them</Btn>}</>}
     </div>}
   </>;
 
   return (
     <div className="race">
-      <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}
+      <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}{chat}
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
-      <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : count + 1}, 1fr)` }}>
-        {players.map((p) => (
-          <div key={p.id} className={`chip ${p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`} title={p.name}><span>{tag(p.id)}</span><b>{shown.coins[p.id] ?? p.coins}</b></div>
-        ))}
-        {count !== 5 && logBtn}
-      </div>
+      {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
+      <div className="top" style={{ height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
+        <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
+          {players.map((p) => {
+            const mate = partnerOf(view.teams, p.id);
+            const bets = view.tickets.filter((t) => t.owner === p.id);
+            const secret = (pile: Pile) => view.race[pile].filter((b) => b.owner === p.id).length;
+            return (
+              <button type="button" key={p.id}
+                aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
+                disabled={teaming && !mates.includes(p.id)} aria-pressed={teaming ? partner === p.id : undefined}
+                onClick={() => (teaming ? setPlan({ kind: 'team', id: p.id }) : setLooking(p.id))}
+                className={`chip ${teaming ? (partner === p.id ? 'chosen' : mates.includes(p.id) ? 'open' : 'dim') : p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}>
+                <span className="id"><Face p={p} /><span>{tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></span>
+                {teaming && <span className="tags">{bets.map((t, i) => <i key={i} className={`tag ${t.camel}`}>{t.value}</i>)}{!bets.length && <em>No bets</em>}</span>}
+                {teaming && secret('winner') + secret('loser') > 0 && <span className="tags">{(['winner', 'loser'] as Pile[]).map((pile) => secret(pile) > 0 && <i key={pile} className={`tag wide ${pile}`}>{pile[0]}{secret(pile)}</i>)}</span>}
+                {mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
+              </button>
+            );
+          })}
+          {count !== 5 && !teaming && logBtn}
+        </div>
+        {teaming && <div className="deal">
+          <p>{partner ? <>Team up with <span className="gold">{face(partner)?.name}</span>?</> : 'Pick a partner above'}</p>
+          <p className="lilac">You each also earn the other&apos;s best leg bet</p>
+          <div className="row"><Btn tone="dark" onClick={() => setPlan(null)}>Back</Btn><Btn disabled={!free || !partner} onClick={() => partner && send({ type: 'team', id: partner })}>Team up</Btn></div>
+        </div>}
+      </div></div>
 
       <div className="track" style={{ height: `calc(var(--u) * ${geo.height})` }}>
-        <canvas ref={canvas} width={W} height={geo.height} className="pix" />
+        {left !== null && !moving && <div key={`${view.leg}:${view.turnAt}`} className={`fuse ${left <= 10 ? 'low' : ''}`} role="timer" aria-label={`${left} seconds left`}>
+          <b>{left}</b><i style={{ transform: `scaleY(${Math.max(0, Math.min(1, 1 - elapsed / 1000 / view.timer))})` }} />
+        </div>}
+        <canvas ref={canvas} width={W * DENSITY} height={geo.height * DENSITY} className="pix" />
         {Array.from({ length: SPACES }, (_, i) => {
           const [x, y, a, b] = geo.centre(i + 1);
           return <span key={i} className="no" style={{ left: `calc(var(--u) * ${x - b * 24})`, top: `calc(var(--u) * ${y + a * 23})` }}>{i + 1}</span>;
         })}
         {view.tiles.filter((t) => !(placing && t.owner === view.you)).map((t) => (
-          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'}`} style={spot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
+          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'}`} style={tileSpot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
         ))}
         <div className="centre">{centre}</div>
         {placing ? spaces.map((s) => (
@@ -223,14 +283,16 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
       </div>
 
       <div className="piles">{(['winner', 'loser'] as Pile[]).map((pile) => (
-        <button key={pile} type="button" className={`pile ${pile} ${plan?.kind === 'race' && plan.pile === pile ? 'on' : ''}`} disabled={!free} aria-label={`Bet on the race ${pile}, ${view.race[pile].length} bets so far`}
-          onClick={() => { setZoom(null); setPlan({ kind: 'race', pile, camel: null }); }}>
-          <span>{pile}</span><span className="backs">{view.race[pile].slice(0, 9).map((b, i) => <i key={i} className={b.owner === view.you ? 'back mine' : 'back'} />)}</span><b>{view.race[pile].length}</b>
+        <button key={pile} type="button" className={`pile ${pile} ${plan?.kind === 'race' && plan.pile === pile ? 'on' : ''}`} aria-label={`${free ? 'Bet on' : 'See your bets on'} the race ${pile}, ${view.race[pile].length} bets so far`}
+          onClick={() => { if (!free) { setLooking(view.you); return; } setZoom(null); setPlan({ kind: 'race', pile, camel: null }); }}>
+          <span>{pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`back mine ${b.camel}`} role="img" aria-label={`Your bet: ${camelName(b.camel)}`} /> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
         </button>
       ))}</div>
 
-      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: {plan.pile}</span> : <><span>Leg bets</span>
-        {yours.length > 0 && <span className="gold yours">Yours{yours.slice(0, 6).map((t, i) => <span key={i} className="bet"><Head c={t.camel} />{t.value}</span>)}</span>}</>}</div>
+      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: {plan.pile}</span> : <><span>{yours.length ? 'Your bets' : 'Leg bets'}</span>
+        <span className="hand">{yours.map((t, i) => (
+          <span key={i} className="slot" style={{ left: `calc(var(--u) * ${i * Math.min(32, 98 / Math.max(1, yours.length - 1))})` }}><BetCard c={t.camel} n={t.value} /></span>
+        ))}</span></>}</div>
       <div className="cards">{RACERS.map((c) => {
         const racing = plan?.kind === 'race';
         const value = nextTicket(view.tickets, c);
@@ -247,7 +309,18 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
         );
       })}</div>
 
-      {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><ol className="loglist">{[...view.log].reverse().map((l, i) => <li key={view.log.length - i}>{l}</li>)}</ol></Sheet>}
+      {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><LogList log={shown.log} view={view} /></Sheet>}
+      {seen && <Sheet title={seen.id === view.you ? 'You' : seen.name} close={() => setLooking(null)}>
+        <div className="profile"><Face p={seen} /><span className="num"><Coin />{shown.coins[seen.id] ?? seen.coins}</span></div>
+        {partnerOf(view.teams, seen.id) && <><h3>Partner this leg</h3><div className="wrap"><Face p={face(partnerOf(view.teams, seen.id))} />{face(partnerOf(view.teams, seen.id))?.name}</div></>}
+        <h3>Leg bets</h3>
+        <div className="wrap">{theirs.length ? theirs.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <span className="lilac">None yet</span>}</div>
+        {(['winner', 'loser'] as Pile[]).map((pile) => {
+          const bets = view.race[pile].filter((b) => b.owner === seen.id);
+          return <div key={pile}><h3>Race {pile}</h3><div className="wrap">{bets.length ? bets.map((b, i) => (b.camel ? <Portrait key={i} c={b.camel} /> : <i key={i} className="back" />)) : <span className="lilac">None yet</span>}</div></div>;
+        })}
+        {kickable.some((p) => p.id === seen.id) && <Btn tone="red" disabled={room.busy} onClick={() => { if (confirm(`Kick ${seen.name}?`)) { setLooking(null); void room.send({ type: 'remove', id: seen.id }); } }}>{`Kick ${seen.name}`}</Btn>}
+      </Sheet>}
       {panel === 'rules' && <Sheet title="How to play" close={() => setPanel(null)}><Rules /></Sheet>}
       {panel === 'kick' && <Sheet title="Kick a player" close={() => setPanel(null)}>
         <p>A bot takes over their seat and coins. They cannot come back into this race.</p>

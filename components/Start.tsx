@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MAX_PLAYERS, type View } from '@/lib/engine';
 import type { Room } from './App';
-import { Btn, Rules, Sheet, StackPicture } from './bits';
+import { Btn, Face, Rules, Sheet, StackPicture } from './bits';
 
 export function Home({ room }: { room: Room }) {
   const [name, setName] = useState('');
@@ -36,7 +36,7 @@ export function Home({ room }: { room: Room }) {
   );
 }
 
-export function Lobby({ view, room }: { view: View; room: Room }) {
+export function Lobby({ view, room, chat }: { view: View; room: Room; chat: ReactNode }) {
   const host = view.host === view.you;
   const [copied, setCopied] = useState(false);
   const share = async () => {
@@ -49,6 +49,7 @@ export function Lobby({ view, room }: { view: View; room: Room }) {
   const empty = MAX_PLAYERS - view.players.length;
   return (
     <div className="lobby">
+      {chat}
       <p className="lilac">Room code</p>
       <h1>{view.code}</h1>
       <Btn tone="teal" onClick={share}>{copied ? 'Link copied' : 'Share link'}</Btn>
@@ -56,7 +57,7 @@ export function Lobby({ view, room }: { view: View; room: Room }) {
       <ul className="seats scroll">
         {view.players.map((p) => (
           <li key={p.id} className={p.id === view.you ? 'seat me' : 'seat'}>
-            <span>{p.name}</span><em>{p.id === view.host ? 'Host' : p.bot ?? 'Ready'}</em>
+            <Face p={p} /><span>{p.name}</span><em>{p.id === view.host ? 'Host' : p.bot ?? 'Ready'}</em>
             {host && p.id !== view.you && <button type="button" className="kick" aria-label={`Kick ${p.name}`} disabled={room.busy} onClick={() => { if (p.bot || confirm(`Kick ${p.name}?`)) void room.send({ type: 'remove', id: p.id }); }}>Kick</button>}
           </li>
         ))}

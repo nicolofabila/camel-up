@@ -15,9 +15,11 @@ export const MAX_PLAYERS = 9;
 export const TICKETS = [5, 3, 2, 2];
 export const RACE_PAYOUT = [8, 5, 3, 2, 1];
 export const START_COINS = 3;
+export const TEAM_MIN = 4;       // partners need at least this many players
 export const NUDGE_MS = 60_000;
 export const SUMMARY_MS = 30_000;
-export const BOT_MS = 1100;
+/** Bots wait this long, so people can follow what just happened. */
+export const BOT_MS = 2500;
 /** After a roll the next turn starts this much later, so every phone can watch the dice land. */
 export const ROLL_MS = 2200;
 
@@ -29,8 +31,14 @@ export type Rng = () => number;
 
 export type Player = {
   id: string; token: string; name: string; tag: string; bot: Level | null;
-  coins: number; used: Racer[]; ready: boolean;
+  coins: number; used: Racer[]; ready: boolean; face: number;
 };
+export type LogEntry = {
+  who?: string; kind: 'note' | 'roll' | 'leg' | 'race' | 'tile' | 'hit' | 'leads' | 'wins' | 'team';
+  text?: string; camel?: Camel; n?: number; pile?: Pile; dir?: 1 | -1; mate?: string;
+};
+export type ChatLine = { id: number; who: string; name: string; face: number; text: string; at: number };
+export const CHAT_MAX = 80;
 export type RaceBet = { owner: string; camel: Racer };
 export type Ticket = { owner: string; camel: Racer; value: number };
 export type RollEvent = {
@@ -39,7 +47,7 @@ export type RollEvent = {
 };
 export type Summary = {
   leg: number; first: Racer; second: Racer;
-  rows: { id: string; tickets: { camel: Racer; value: number; won: number }[]; total: number; coins: number }[];
+  rows: { id: string; tickets: { camel: Racer; value: number; won: number }[]; bonus?: number; total: number; coins: number }[];
 };
 export type Final = {
   winner: Racer; loser: Racer;
@@ -48,8 +56,9 @@ export type Final = {
 export type State = {
   v: number; code: string; phase: 'lobby' | 'play' | 'summary' | 'over'; host: string;
   timer: 0 | 30 | 60; players: Player[]; turn: number; turnAt: number; phaseAt: number; leg: number;
-  board: Board; dice: Rolled[]; tiles: Tile[]; tickets: Ticket[]; race: Record<Pile, RaceBet[]>;
-  events: RollEvent[]; nextEvent: number; log: string[]; summary: Summary | null; final: Final | null;
+  board: Board; dice: Rolled[]; tiles: Tile[]; tickets: Ticket[]; race: Record<Pile, RaceBet[]>; teams: [string, string][];
+  events: RollEvent[]; nextEvent: number; log: LogEntry[]; summary: Summary | null; final: Final | null;
+  chat: ChatLine[];
 };
 
 export type Action =
@@ -61,6 +70,8 @@ export type Action =
   | { type: 'leg'; camel: Racer }
   | { type: 'race'; camel: Racer; pile: Pile }
   | { type: 'tile'; space: number; dir: 1 | -1 }
+  | { type: 'team'; id: string }
+  | { type: 'chat'; text: string }
   | { type: 'ready' }
   | { type: 'nudge' }
   | { type: 'again' }
@@ -138,6 +149,16 @@ export function tileSpaces(board: Board, tiles: Tile[], owner: string): number[]
   return out;
 }
 
+export const partnerOf = (teams: [string, string][], id: string): string | null => {
+  const t = teams.find((q) => q.includes(id));
+  return t ? (t[0] === id ? t[1] : t[0]) : null;
+};
+/** Who this player could team up with for the rest of the leg. */
+export function openPartners(s: { players: { id: string }[]; teams: [string, string][] }, id: string): string[] {
+  if (s.players.length < TEAM_MIN || partnerOf(s.teams, id)) return [];
+  return s.players.map((p) => p.id).filter((q) => q !== id && !partnerOf(s.teams, q));
+}
+
 export const nextTicket = (tickets: Ticket[], camel: Racer): number | null =>
   TICKETS[tickets.filter((t) => t.camel === camel).length] ?? null;
 
@@ -159,6 +180,7 @@ function makeTag(name: string, players: Player[]): string {
 
 const newPlayer = (id: string, token: string, name: string, players: Player[], bot: Level | null): Player => ({
   id, token, name, tag: makeTag(name, players), bot, coins: START_COINS, used: [], ready: false,
+  face: Array.from({ length: MAX_PLAYERS }, (_, i) => i).find((i) => !players.some((q) => q.face === i)) ?? 0,
 });
 
 export function createRoom(code: string, id: string, token: string, rawName: unknown, now: number): State {
@@ -166,7 +188,7 @@ export function createRoom(code: string, id: string, token: string, rawName: unk
   return {
     v: 0, code, phase: 'lobby', host: id, timer: 30, players: [newPlayer(id, token, name, [], null)],
     turn: 0, turnAt: now, phaseAt: now, leg: 0, board: emptyBoard(), dice: [], tiles: [], tickets: [],
-    race: { winner: [], loser: [] }, events: [], nextEvent: 1, log: [], summary: null, final: null,
+    race: { winner: [], loser: [] }, teams: [], events: [], nextEvent: 1, log: [], summary: null, final: null, chat: [],
   };
 }
 
@@ -185,28 +207,31 @@ function startRace(s: State, now: number, rng: Rng) {
   for (const c of shuffle([...RACERS], rng)) s.board[d3(rng)].push(c);
   for (const c of shuffle([...SLEEPERS], rng)) s.board[FINISH - d3(rng)].push(c);
   Object.assign(s, {
-    phase: 'play', leg: 1, dice: [], tiles: [], tickets: [], race: { winner: [], loser: [] },
-    events: [], log: ['The race begins'], summary: null, final: null,
+    phase: 'play', leg: 1, dice: [], tiles: [], tickets: [], race: { winner: [], loser: [] }, teams: [],
+    events: [], log: [{ kind: 'note', text: 'The race begins' }], summary: null, final: null,
     turn: Math.floor(rng() * s.players.length), turnAt: now, phaseAt: now,
   });
 }
 
 /* ---------- playing ---------- */
 
-const say = (s: State, m: string) => { s.log.push(m); if (s.log.length > 80) s.log.shift(); };
+const say = (s: State, m: LogEntry) => { s.log.push(m); if (s.log.length > 80) s.log.shift(); };
 const byId = (s: State, id: string) => s.players.find((p) => p.id === id);
 const pay = (p: Player, n: number) => { p.coins = Math.max(0, p.coins + n); };
 
 function scoreLeg(s: State) {
   const [first, second] = ranking(s.board);
+  const results = (id: string | null) => s.tickets.filter((t) => t.owner === id)
+    .map((t) => ({ camel: t.camel, value: t.value, won: t.camel === first ? t.value : t.camel === second ? 1 : -1 }));
   s.summary = {
     leg: s.leg, first, second,
     rows: s.players.map((p) => {
-      const tickets = s.tickets.filter((t) => t.owner === p.id)
-        .map((t) => ({ camel: t.camel, value: t.value, won: t.camel === first ? t.value : t.camel === second ? 1 : -1 }));
+      const tickets = results(p.id);
+      // Partners each also earn the other's single best winning bet. Losses are never shared.
+      const bonus = Math.max(0, ...results(partnerOf(s.teams, p.id)).map((t) => t.won));
       const before = p.coins;
-      pay(p, tickets.reduce((a, t) => a + t.won, 0));
-      return { id: p.id, tickets, total: p.coins - before, coins: p.coins };
+      pay(p, tickets.reduce((a, t) => a + t.won, bonus));
+      return { id: p.id, tickets, bonus, total: p.coins - before, coins: p.coins };
     }).sort((a, b) => b.coins - a.coins),
   };
 }
@@ -227,9 +252,9 @@ function scoreRace(s: State) {
 }
 
 function nextLeg(s: State, now: number) {
-  Object.assign(s, { phase: 'play', leg: s.leg + 1, dice: [], tiles: [], tickets: [], summary: null, turnAt: now, phaseAt: now });
+  Object.assign(s, { phase: 'play', leg: s.leg + 1, dice: [], tiles: [], tickets: [], teams: [], summary: null, turnAt: now, phaseAt: now });
   for (const p of s.players) p.ready = false;
-  say(s, `Leg ${s.leg} begins`);
+  say(s, { kind: 'note', text: `Leg ${s.leg}` });
 }
 
 function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
@@ -239,9 +264,9 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     s.board = m.board;
     s.dice.push(die);
     pay(p, 1);
-    say(s, `${p.name} rolled ${camelName(die.camel)} ${die.n}`);
+    say(s, { kind: 'roll', who: p.id, camel: die.camel, n: die.n });
     const owner = m.hit && byId(s, m.hit.owner);
-    if (owner) { pay(owner, 1); say(s, `${owner.name}'s tile was hit: +1 coin`); }
+    if (owner) { pay(owner, 1); say(s, { kind: 'hit', who: owner.id }); }
     s.events.push({
       id: s.nextEvent++, player: p.id, camel: die.camel, n: die.n, group: m.group, from: m.from, to: m.to,
       hit: m.hit, board: m.board, dice: s.dice.slice(),
@@ -251,11 +276,11 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     s.turnAt = now + ROLL_MS;
     if (m.finished) {
       scoreLeg(s); scoreRace(s); s.phase = 'over'; s.phaseAt = now;
-      say(s, `${camelName(s.final!.winner)} wins the race`);
+      say(s, { kind: 'wins', camel: s.final!.winner });
     } else if (s.dice.length >= DICE_PER_LEG) {
       scoreLeg(s); s.phase = 'summary'; s.phaseAt = now;
       for (const q of s.players) q.ready = !!q.bot;
-      say(s, `${camelName(s.summary!.first)} leads leg ${s.leg}`);
+      say(s, { kind: 'leads', camel: s.summary!.first, n: s.leg });
     }
     return;
   }
@@ -263,19 +288,23 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     if (!RACERS.includes(a.camel)) fail('Unknown camel');
     const value = nextTicket(s.tickets, a.camel) ?? fail('No bets left on that camel');
     s.tickets.push({ owner: p.id, camel: a.camel, value });
-    say(s, `${p.name} bet ${camelName(a.camel)} ${value} this leg`);
+    say(s, { kind: 'leg', who: p.id, camel: a.camel, n: value });
   } else if (a.type === 'race') {
     if (!RACERS.includes(a.camel) || (a.pile !== 'winner' && a.pile !== 'loser')) fail('Unknown bet');
     if (p.used.includes(a.camel)) fail('You already used that camel');
     p.used.push(a.camel);
     s.race[a.pile].push({ owner: p.id, camel: a.camel });
-    say(s, `${p.name} bet on the race ${a.pile}`);
+    say(s, { kind: 'race', who: p.id, pile: a.pile });
   } else if (a.type === 'tile') {
     if (a.dir !== 1 && a.dir !== -1) fail('Unknown tile');
     if (!tileSpaces(s.board, s.tiles, p.id).includes(a.space)) fail('A tile cannot go there');
     s.tiles = s.tiles.filter((t) => t.owner !== p.id);
     s.tiles.push({ space: a.space, dir: a.dir, owner: p.id });
-    say(s, `${p.name} put a ${a.dir > 0 ? '+1' : '-1'} tile on ${a.space}`);
+    say(s, { kind: 'tile', who: p.id, dir: a.dir, n: a.space });
+  } else if (a.type === 'team') {
+    if (!openPartners(s, p.id).includes(a.id)) fail('You cannot team up with them this leg');
+    s.teams.push([p.id, a.id]);
+    say(s, { kind: 'team', who: p.id, mate: a.id });
   } else fail('Unknown action');
   s.turn = (s.turn + 1) % s.players.length;
   s.turnAt = now;
@@ -283,7 +312,7 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
 
 function leave(s: State, p: Player, now: number, kicked = false) {
   if (s.phase === 'lobby') s.players = s.players.filter((q) => q !== p);
-  else { p.bot = 'easy'; p.token = ''; p.ready = true; say(s, `${p.name} ${kicked ? 'was kicked' : 'left'}, a bot takes over`); }
+  else { p.bot = 'easy'; p.token = ''; p.ready = true; say(s, { kind: 'note', who: p.id, text: kicked ? 'was kicked' : 'left' }); }
   if (s.phase === 'summary' && s.players.every((q) => q.ready)) nextLeg(s, now);
   if (s.host === p.id) s.host = s.players.find((q) => !q.bot)?.id ?? '';
 }
@@ -315,6 +344,14 @@ export function act(s: State, playerId: string, a: Action, now: number, rng: Rng
       s.timer = a.value; return;
     case 'start': hostOnly(); lobbyOnly(); startRace(s, now, rng); return;
     case 'leave': leave(s, p, now); return;
+    case 'chat': {
+      const text = typeof a.text === 'string' ? [...a.text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()].slice(0, CHAT_MAX).join('') : '';
+      if (!text) fail('Write a message first');
+      if (s.chat.some((c) => c.who === p.id && now - c.at < 700)) fail('One message at a time');
+      s.chat.push({ id: (s.chat.at(-1)?.id ?? 0) + 1, who: p.id, name: p.name, face: p.face, text, at: now });
+      if (s.chat.length > 40) s.chat.shift();
+      return;
+    }
     case 'ready':
       if (s.phase !== 'summary') return;
       p.ready = true;
@@ -371,6 +408,7 @@ export function chooseBot(s: State, p: Player, rng: Rng): Action {
   const open = RACERS.filter((c) => nextTicket(s.tickets, c) !== null);
   const free = RACERS.filter((c) => !p.used.includes(c));
   const spaces = tileSpaces(s.board, s.tiles, p.id);
+  const mates = openPartners(s, p.id).filter((id) => s.tickets.some((t) => t.owner === id));
   if (p.bot !== 'hard') {
     const r = rng();
     const order = ranking(s.board);
@@ -381,6 +419,7 @@ export function chooseBot(s: State, p: Player, rng: Rng): Action {
       const ranked = order.filter((c) => free.includes(c));
       return { type: 'race', pile, camel: pile === 'winner' ? ranked[0] : ranked[ranked.length - 1] };
     }
+    if (r > 0.92 && mates.length) return { type: 'team', id: pick(mates, rng) };
     return { type: 'roll' };
   }
   const N = 300, R = 120;
@@ -395,6 +434,8 @@ export function chooseBot(s: State, p: Player, rng: Rng): Action {
     const f = first.get(c) ?? 0, t = second.get(c) ?? 0;
     offer({ type: 'leg', camel: c }, f * nextTicket(s.tickets, c)! + t - (1 - f - t));
   }
+  for (const id of mates)
+    offer({ type: 'team', id }, 0.9 * Math.max(...s.tickets.filter((t) => t.owner === id).map((t) => (first.get(t.camel) ?? 0) * t.value + (second.get(t.camel) ?? 0))));
   if (!s.tiles.some((t) => t.owner === p.id))
     for (const sp of spaces) offer({ type: 'tile', space: sp, dir: rng() < 0.5 ? 1 : -1 }, (landed.get(sp) ?? 0) / N);
   if (free.length && (s.leg > 1 || rng() < 0.2)) {

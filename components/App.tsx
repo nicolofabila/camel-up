@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { View } from '@/lib/engine';
+import { ChatPop, ChatSheet, useChat } from './Chat';
 import { Home, Lobby } from './Start';
 import { Race } from './Race';
 import { Results } from './Results';
+import { fit } from './fit';
 import { initSound } from './sound';
 import { useRoom } from './useRoom';
 
@@ -14,18 +16,28 @@ export default function App() {
   const [finished, setFinished] = useState<View | null>(null);
   const [raceShown, setRaceShown] = useState(false);
 
+  const chat = useChat(view);
+  const corner = <div className="corner">{chat.button}</div>;
+
   useEffect(initSound, []);
   useEffect(() => {
-    // One logical pixel (--u) in real pixels. Short phones get a shorter track before anything shrinks.
-    const fit = () => {
-      const u = Math.min(innerWidth / 195, innerHeight / 338, 4);
-      document.documentElement.style.setProperty('--u', `${u}px`);
-      document.documentElement.style.setProperty('--rows', String(innerHeight / u));
+    // Notches, rounded corners and side controls differ on every edge, so measure all four.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.append(probe);
+    const refit = () => {
+      const c = getComputedStyle(probe), px = (v: string) => parseFloat(v) || 0;
+      const f = fit(innerWidth - px(c.paddingLeft) - px(c.paddingRight), innerHeight - px(c.paddingTop) - px(c.paddingBottom));
+      const root = document.documentElement;
+      root.style.setProperty('--u', `${f.u}px`);
+      root.style.setProperty('--rows', String(f.rows));
+      root.classList.toggle('wide', f.wide);
       dispatchEvent(new Event('fit'));
     };
-    fit();
-    addEventListener('resize', fit);
-    return () => removeEventListener('resize', fit);
+    refit();
+    addEventListener('resize', refit);
+    addEventListener('orientationchange', refit);
+    return () => { removeEventListener('resize', refit); removeEventListener('orientationchange', refit); probe.remove(); };
   }, []);
   useEffect(() => {
     if (!error) return;
@@ -38,13 +50,15 @@ export default function App() {
   let screen;
   if (!room.ready) screen = <p className="wait">Loading</p>;
   else if (!view) screen = <Home room={room} />;
-  else if (finished && raceShown) screen = <Results view={finished} again={() => { setFinished(null); if (view.phase === 'over') void room.send({ type: 'again' }); }} leave={() => { setFinished(null); void room.send({ type: 'leave' }); }} />;
-  else if (view.phase === 'lobby') screen = <Lobby view={view} room={room} />;
-  else screen = <Race key={view.code} view={view} room={room} onOver={() => setRaceShown(true)} />;
+  else if (finished && raceShown) screen = <Results chat={corner} view={finished} again={() => { setFinished(null); if (view.phase === 'over') void room.send({ type: 'again' }); }} leave={() => { setFinished(null); void room.send({ type: 'leave' }); }} />;
+  else if (view.phase === 'lobby') screen = <Lobby chat={corner} view={view} room={room} />;
+  else screen = <Race key={view.code} chat={chat.button} view={view} room={room} onOver={() => setRaceShown(true)} />;
 
   return (
     <main className="screen">
       {screen}
+      {view && chat.pop && <ChatPop line={chat.pop} open={() => chat.setOpen(true)} />}
+      {view && chat.open && <ChatSheet view={view} send={room.chat} close={() => chat.setOpen(false)} />}
       {(error || (view && room.offline)) && <div className="toast" role="alert">{error || 'Reconnecting'}</div>}
     </main>
   );
