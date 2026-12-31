@@ -4,7 +4,7 @@ import { load, save } from '@/lib/store';
 
 type Ctx = { params: Promise<{ code: string }> };
 const gone = () => reply({ error: 'No room with that code' }, 404);
-const stranger = () => reply({ error: 'You are not in this room' }, 403);
+const stranger = () => reply({ error: 'You are no longer in this room' }, 403);
 
 function whoIs(req: Request, s: State) {
   const token = req.headers.get('authorization')?.replace(/^Bearer /, '');

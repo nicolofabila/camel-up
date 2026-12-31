@@ -18,6 +18,8 @@ export const START_COINS = 3;
 export const NUDGE_MS = 60_000;
 export const SUMMARY_MS = 30_000;
 export const BOT_MS = 1100;
+/** After a roll the next turn starts this much later, so every phone can watch the dice land. */
+export const ROLL_MS = 2200;
 
 /** board[space] lists the camels standing there, bottom first. Index 0 is unused. */
 export type Board = Camel[][];
@@ -246,7 +248,7 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     });
     if (s.events.length > 10) s.events.shift();
     s.turn = (s.turn + 1) % s.players.length;
-    s.turnAt = now;
+    s.turnAt = now + ROLL_MS;
     if (m.finished) {
       scoreLeg(s); scoreRace(s); s.phase = 'over'; s.phaseAt = now;
       say(s, `${camelName(s.final!.winner)} wins the race`);
@@ -279,9 +281,10 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
   s.turnAt = now;
 }
 
-function leave(s: State, p: Player) {
+function leave(s: State, p: Player, now: number, kicked = false) {
   if (s.phase === 'lobby') s.players = s.players.filter((q) => q !== p);
-  else { p.bot = 'easy'; p.token = ''; p.ready = true; say(s, `${p.name} left, a bot takes over`); }
+  else { p.bot = 'easy'; p.token = ''; p.ready = true; say(s, `${p.name} ${kicked ? 'was kicked' : 'left'}, a bot takes over`); }
+  if (s.phase === 'summary' && s.players.every((q) => q.ready)) nextLeg(s, now);
   if (s.host === p.id) s.host = s.players.find((q) => !q.bot)?.id ?? '';
 }
 
@@ -303,7 +306,7 @@ export function act(s: State, playerId: string, a: Action, now: number, rng: Rng
       const q = byId(s, a.id) ?? fail('No such player');
       if (q.id === p.id) fail('Use leave instead');
       if (s.phase !== 'lobby' && q.bot) fail('That is already a bot');
-      leave(s, q);
+      leave(s, q, now, true);
       return;
     }
     case 'timer':
@@ -311,7 +314,7 @@ export function act(s: State, playerId: string, a: Action, now: number, rng: Rng
       if (![0, 30, 60].includes(a.value)) fail('Unknown timer');
       s.timer = a.value; return;
     case 'start': hostOnly(); lobbyOnly(); startRace(s, now, rng); return;
-    case 'leave': leave(s, p); return;
+    case 'leave': leave(s, p, now); return;
     case 'ready':
       if (s.phase !== 'summary') return;
       p.ready = true;

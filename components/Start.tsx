@@ -57,7 +57,7 @@ export function Lobby({ view, room }: { view: View; room: Room }) {
         {view.players.map((p) => (
           <li key={p.id} className={p.id === view.you ? 'seat me' : 'seat'}>
             <span>{p.name}</span><em>{p.id === view.host ? 'Host' : p.bot ?? 'Ready'}</em>
-            {host && p.id !== view.you && <button type="button" aria-label={`Remove ${p.name}`} onClick={() => room.send({ type: 'remove', id: p.id })}>×</button>}
+            {host && p.id !== view.you && <button type="button" className="kick" aria-label={`Kick ${p.name}`} disabled={room.busy} onClick={() => { if (p.bot || confirm(`Kick ${p.name}?`)) void room.send({ type: 'remove', id: p.id }); }}>Kick</button>}
           </li>
         ))}
         {host && empty > 0 && <li className="row">
