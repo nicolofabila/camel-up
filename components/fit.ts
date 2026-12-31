@@ -5,13 +5,16 @@
  */
 export const TALL = { cols: 195, rows: 351 };
 export const WIDE = { cols: 384, rows: 192 };
+/** With a mouse there is a third column too: the log and chat, always open. */
+export const DESK = { cols: 530, rows: 192 };
 const MAX = 4;
 
-export function fit(width: number, height: number) {
+export function fit(width: number, height: number, mouse = false) {
   const size = (l: typeof TALL) => Math.min(width / l.cols, height / l.rows, MAX);
-  const wide = size(WIDE) > size(TALL);
-  const u = Math.max(0.5, size(wide ? WIDE : TALL));
-  return { wide, u, rows: height / u };
+  const desk = mouse && size(DESK) >= 1.8;   // below that the text gets too small
+  const wide = desk || size(WIDE) > size(TALL);
+  const u = Math.max(0.5, size(desk ? DESK : wide ? WIDE : TALL));
+  return { desk, wide, u, rows: height / u };
 }
 
 /** Half the height of the track's centre line: as tall as the room left over allows. */

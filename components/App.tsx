@@ -27,11 +27,13 @@ export default function App() {
     document.body.append(probe);
     const refit = () => {
       const c = getComputedStyle(probe), px = (v: string) => parseFloat(v) || 0;
-      const f = fit(innerWidth - px(c.paddingLeft) - px(c.paddingRight), innerHeight - px(c.paddingTop) - px(c.paddingBottom));
+      const f = fit(innerWidth - px(c.paddingLeft) - px(c.paddingRight), innerHeight - px(c.paddingTop) - px(c.paddingBottom),
+        matchMedia('(hover: hover) and (pointer: fine)').matches);
       const root = document.documentElement;
       root.style.setProperty('--u', `${f.u}px`);
       root.style.setProperty('--rows', String(f.rows));
       root.classList.toggle('wide', f.wide);
+      root.classList.toggle('desk', f.desk);
       dispatchEvent(new Event('fit'));
     };
     refit();
