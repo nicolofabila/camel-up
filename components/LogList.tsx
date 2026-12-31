@@ -5,14 +5,14 @@ import { DieFace } from './DiceShow';
 /* eslint-disable @next/next/no-img-element */
 const Camel = ({ c }: { c: NonNullable<LogEntry['camel']> }) => <img className="mini" src={`/sprites/${c}-mini.png`} alt={camelName(c)} />;
 
-function What({ e, mate }: { e: LogEntry; mate?: View['players'][number] }) {
+export function What({ e, mate }: { e: LogEntry; mate?: View['players'][number] }) {
   switch (e.kind) {
     case 'roll': return <><DieFace d={{ camel: e.camel!, n: e.n! }} fresh={false} /><Camel c={e.camel!} /></>;
     case 'leg': return <><span>bet</span><BetCard c={e.camel as Racer} n={e.n!} /></>;
     case 'race': return <><i className="back" /><span className={`pilehead ${e.pile}`}>{e.pile}</span></>;
     case 'tile': return <><span className={`tile ${e.dir! > 0 ? 'ahead' : 'backw'}`}>{e.dir! > 0 ? '+1' : '-1'}</span><span>on {e.n}</span></>;
     case 'hit': return <><i className="coin" /><span>+1 tile hit</span></>;
-    case 'team': return <><span>teams with</span><Face p={mate} /></>;
+    case 'team': return <><span>+</span><Face p={mate} /></>;
     default: return <span>{e.text}</span>;
   }
 }

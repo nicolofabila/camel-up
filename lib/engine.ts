@@ -18,7 +18,8 @@ export const START_COINS = 3;
 export const TEAM_MIN = 4;       // partners need at least this many players
 export const NUDGE_MS = 60_000;
 export const SUMMARY_MS = 30_000;
-export const BOT_MS = 1100;
+/** Bots wait this long, so people can follow what just happened. */
+export const BOT_MS = 2500;
 /** After a roll the next turn starts this much later, so every phone can watch the dice land. */
 export const ROLL_MS = 2200;
 

@@ -15,7 +15,6 @@ export const Face = ({ p }: { p?: { face?: number } }) => <img className="face" 
 export const BetCard = ({ c, n }: { c: Racer; n: number }) => (
   <span className={`held ${c}`} role="img" aria-label={`${camelName(c)}, pays ${n}`}><b>{n}</b><Portrait c={c} /></span>
 );
-export const Head = ({ c }: { c: Camel }) => <img className="head" src={`/sprites/${c}-head.png`} alt={camelName(c)} />;
 export const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 export function StackPicture({ stack, scale }: { stack: Camel[]; scale: number }) {

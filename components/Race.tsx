@@ -5,8 +5,8 @@ import {
   type Board, type Pile, type Racer, type RollEvent, type Rolled, type View,
 } from '@/lib/engine';
 import type { Room } from './App';
-import { BetCard, Btn, Coin, Face, Head, Portrait, Rules, Sheet, StackPicture } from './bits';
-import { LogList } from './LogList';
+import { BetCard, Btn, Coin, Face, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { LogList, What } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
 import { DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
 import { LegSummary } from './Results';
@@ -80,7 +80,8 @@ function usePlayback(view: View) {
       if (live.current) { setShown(settled(latest.current)); setMoving(false); }
     })();
   }, [view, settled]);
-  return { shown, hop, moving, rolling };
+  // A roll that has arrived but not started playing already counts as moving.
+  return { shown, hop, moving: moving || view.events.some((e) => e.id >= seen.current), rolling };
 }
 
 /** Your own picks always show, in order; other players' hidden cards fill whatever room is left. */
@@ -122,7 +123,13 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     return () => removeEventListener('fit', fit);
   }, [twoRows]);
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 500); setClock(Date.now()); return () => clearInterval(t); }, []);
-  useEffect(() => { if (!mine) setPlan(null); else { play('turn'); navigator.vibrate?.(40); } }, [mine]);
+  useEffect(() => { if (!mine) setPlan(null); }, [mine]);
+  // Changes once per turn, and only after any dice and camel movement has finished.
+  const turnKey = view.phase === 'play' && !moving ? `${view.leg}:${turn.id}` : '';
+  useEffect(() => {
+    if (!turnKey) return;
+    if (turnKey.endsWith(`:${view.you}`)) { play('turn'); navigator.vibrate?.(40); } else play('next');
+  }, [turnKey, view.you]);
 
   const geo = useMemo(() => geometry(hh), [hh]);
   const base = useMemo(() => {
@@ -161,6 +168,9 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
 
   const mates = openPartners(view, view.you);
   const face = (id: string | null) => players.find((p) => p.id === id);
+  // The latest move, when it was not a roll: a bet, a tile or a new team.
+  const latest = shown.log[shown.log.length - 1];
+  const news = latest?.who && ['leg', 'race', 'tile', 'team'].includes(latest.kind) ? latest : null;
   const seen = players.find((p) => p.id === looking);
   const theirs = view.tickets.filter((t) => t.owner === looking);
 
@@ -201,8 +211,9 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     <Btn tone="dark" onClick={() => setPlan(null)}>Back</Btn>
   </>;
   else centre = <>
-    <span>{shown.last ? `${tag(shown.last.player)} rolled` : 'New leg'}</span>
-    <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span>
+    {news ? <div className="news" key={shown.log.length + news.kind + news.who}><Face p={face(news.who!)} /><span>{tag(news.who!)}</span><What e={news} mate={face(news.mate ?? null)} /></div> : <>
+      <span>{shown.last ? `${tag(shown.last.player)} rolled` : 'New leg'}</span>
+      <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span></>}
     <div className="dice">{Array.from({ length: DICE_PER_LEG }, (_, i) => <DieFace key={i} d={shown.dice[i]} fresh={i === shown.dice.length - 1} />)}</div>
     {mine ? <>
       <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
@@ -255,7 +266,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
       <div className="piles">{(['winner', 'loser'] as Pile[]).map((pile) => (
         <button key={pile} type="button" className={`pile ${pile} ${plan?.kind === 'race' && plan.pile === pile ? 'on' : ''}`} aria-label={`${free ? 'Bet on' : 'See your bets on'} the race ${pile}, ${view.race[pile].length} bets so far`}
           onClick={() => { if (!free) { setLooking(view.you); return; } setZoom(null); setPlan({ kind: 'race', pile, camel: null }); }}>
-          <span>{pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`pickd ${b.camel}`}><Head c={b.camel} /></i> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
+          <span>{pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`pickd ${b.camel}`} role="img" aria-label={`Your bet: ${camelName(b.camel)}`} /> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
         </button>
       ))}</div>
 
