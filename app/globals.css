@@ -111,7 +111,10 @@ body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); } body
 
 /* turn timer: a fuse that burns down beside the track */
 .fuse { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--u) * 4); background: var(--ink); } .fuse i { position: absolute; inset: calc(var(--u) * 1); right: 0; background: var(--gold); transform-origin: bottom; transition: transform .5s linear; }
-.fuse b { position: absolute; left: calc(var(--u) * 6); top: calc(var(--u) * 2); color: var(--gold); } .fuse.low i { background: #ff5060; animation: blink 1s steps(2, jump-none) infinite; } .fuse.low b { color: #ff8090; animation: beat 1s steps(4) infinite; transform-origin: left top; }
+/* the sand runs down, then the glass flips over and starts again */
+.glass { position: absolute; left: calc(var(--u) * 5); top: 0; width: calc(var(--u) * 13); height: calc(var(--u) * 13); background: url(/sprites/hourglass.png) 0 0 / calc(var(--u) * 130) 100%; image-rendering: pixelated; animation: hourglass 2.4s step-end infinite; } .fuse.low .glass { animation-duration: 1.2s; }
+@keyframes hourglass { 0% { background-position-x: calc(var(--u) * 0); } 12% { background-position-x: calc(var(--u) * -13); } 24% { background-position-x: calc(var(--u) * -26); } 36% { background-position-x: calc(var(--u) * -39); } 48% { background-position-x: calc(var(--u) * -52); } 60% { background-position-x: calc(var(--u) * -65); } 72% { background-position-x: calc(var(--u) * -78); } 85% { background-position-x: calc(var(--u) * -91); } 90% { background-position-x: calc(var(--u) * -104); } 95% { background-position-x: calc(var(--u) * -117); } }
+.fuse b { position: absolute; left: calc(var(--u) * 20); top: calc(var(--u) * 3); color: var(--gold); } .fuse.low i { background: #ff5060; animation: blink 1s steps(2, jump-none) infinite; } .fuse.low b { color: #ff8090; animation: beat 1s steps(4) infinite; transform-origin: left top; }
 @keyframes blink { to { background: #fff0d0; } } @keyframes beat { 0% { transform: scale(1.35); } 40%, 100% { transform: none; } }
 
 /* chat */

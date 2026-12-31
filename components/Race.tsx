@@ -300,7 +300,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
 
       <div className="track" style={{ height: `calc(var(--u) * ${geo.height})` }}>
         {left !== null && !moving && <div key={`${view.leg}:${view.turnAt}`} className={`fuse ${left <= 10 ? 'low' : ''}`} role="timer" aria-label={`${left} seconds left`}>
-          <b>{left}</b><i style={{ transform: `scaleY(${Math.max(0, Math.min(1, 1 - elapsed / 1000 / view.timer))})` }} />
+          <em className="glass" /><b>{left}</b><i style={{ transform: `scaleY(${Math.max(0, Math.min(1, 1 - elapsed / 1000 / view.timer))})` }} />
         </div>}
         <canvas ref={canvas} width={W * DENSITY} height={geo.height * DENSITY} className="pix" />
         {Array.from({ length: SPACES }, (_, i) => {
