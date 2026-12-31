@@ -100,49 +100,62 @@ const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, 
 function layout(g: Geo, pos: number, n: number) {
   const [x, y, dx, dy] = g.centre(pos);
   const tall = 24 + (n - 1) * PITCH;
-  const feet = Math.min(Math.max(y + 10, tall), Math.max(y + 10, 50));
+  const feet = Math.min(Math.max(y + 10, tall), Math.max(y + 10, 57));
   return { x, y: feet, scale: Math.min(1, feet / tall), face: facing(dx, dy), dx, dy };
 }
 
 /** Something standing on the track: a stack, or a push tile (no camels). */
-export type Spot = { pos: number; stack: Camel[]; x: number; y: number; scale: number; face: Face; dx: number; dy: number; lane: -1 | 0 | 1 };
-const LANE = 10, NARROW = 0.625;
-const box = (q: Spot) => {
+export type Spot = { pos: number; stack: Camel[]; x: number; y: number; scale: number; face: Face; dx: number; dy: number; moved: boolean };
+type Box = { l: number; r: number; t: number; b: number };
+const STEPS = [7, 10, 13], EDGE = 18; // how far neighbours step aside, and how close to the screen edge they may stand
+const box = (q: Spot): Box => {
   const half = (q.stack.length ? 15 : 11) * q.scale, tall = (q.stack.length ? 24 + (q.stack.length - 1) * PITCH : 20) * q.scale;
   return { l: q.x - half, r: q.x + half, t: q.y - tall, b: q.y };
 };
-/** How much of `back` is hidden by `front`, from 0 to 1. */
+const heads = (q: Spot): Box[] => q.stack.map((c, j) => {
+  const x = q.x + 13 * q.scale * q.face * (isSleeper(c) ? -1 : 1), t = q.y - (24 + j * PITCH) * q.scale;
+  return { l: x - 4 * q.scale, r: x + 4 * q.scale, t, b: t + 11 * q.scale };
+});
+const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+/** How much of `back` is behind `front`, from 0 to 1. */
 export function hidden(front: Spot, back: Spot): number {
-  const f = box(front), b = box(back);
-  const w = Math.min(f.r, b.r) - Math.max(f.l, b.l), h = Math.min(f.b, b.b) - Math.max(f.t, b.t);
-  return w > 0 && h > 0 ? (w * h) / ((b.r - b.l) * Math.min(b.b - b.t, 24)) : 0;
+  const b = box(back);
+  return shared(box(front), b) / ((b.r - b.l) * Math.min(b.b - b.t, 24));
+}
+/** The most covered head in `back`, from 0 to 1. */
+export function headHidden(front: Spot, back: Spot): number {
+  return Math.max(0, ...heads(back).map((h) => shared(box(front), h) / ((h.r - h.l) * (h.b - h.t))));
 }
 /**
- * Where everything stands, back to front. A stack tall enough to hide its neighbour shares the track with it:
- * both get smaller and take a lane each, so every camel and tile can still be seen.
+ * Where everything stands, back to front. Neighbours may overlap, but when a stack would hide the camel or tile
+ * behind it, the two step slightly apart sideways, whichever way round shows the most. Sizes never change here.
  */
 export function arrange(g: Geo, board: Board, tiles: number[]): Spot[] {
-  const spots: Spot[] = board.flatMap((stack, pos) => (stack.length ? [{ pos, stack, lane: 0 as const, ...layout(g, pos, stack.length) }] : []));
+  const spots: Spot[] = board.flatMap((stack, pos) => (stack.length ? [{ pos, stack, moved: false, ...layout(g, pos, stack.length) }] : []));
   for (const pos of tiles) {
     if (board[pos]?.length) continue;
     const [x, y, dx, dy] = g.centre(pos);
-    spots.push({ pos, stack: [], x, y: y + 10, scale: 1, face: 1, dx, dy, lane: 0 });
+    spots.push({ pos, stack: [], x, y: y + 10, scale: 1, face: 1, dx, dy, moved: false });
   }
   spots.sort((a, b) => b.y - a.y);
-  const move = (q: Spot, lane: 1 | -1) => { q.lane = lane; q.x += lane * LANE; q.scale = Math.min(q.scale, NARROW); };
+  const clamp = (x: number) => Math.min(W - EDGE, Math.max(EDGE, x));
+  const blocked = (front: Spot, back: Spot) => hidden(front, back) > 0.3 || headHidden(front, back) > 0.3;
   spots.forEach((back, i) => {
-    // The nearest thing in front decides, so three in a row zigzag.
     for (let j = i - 1; j >= 0; j--) {
       const front = spots[j];
-      if (!front.stack.length) continue;
-      // Covering only the feet is fine. Covering a head, even slightly, is not.
-      const cover = hidden(front, back), head = box(front).t < box(back).t;
-      if (cover <= (head ? 0.1 : 0.3)) continue;
-      if (!front.lane) {
-        const apart = front.x - back.x;
-        move(front, Math.abs(apart) > 4 ? (apart > 0 ? 1 : -1) : front.x > g.cx ? 1 : -1);
-      }
-      if (!back.lane && hidden(front, back) > 0.1) move(back, front.lane > 0 ? -1 : 1);
+      if (!front.stack.length || back.moved || !blocked(front, back)) continue;
+      const options = STEPS.flatMap((step) => [1, -1].map((side) => {
+        // Whatever one cannot step because of the screen edge, the other steps instead.
+        const want = front.moved ? front.x : front.x - side * step, fx = front.moved ? front.x : clamp(want);
+        const bx = clamp(back.x + side * (step + Math.abs(want - fx)));
+        const spare = Math.abs(back.x + side * step - bx) * (Math.abs(bx - back.x) < step ? 1 : 0);
+        const f = { ...front, x: front.moved ? fx : clamp(fx - side * spare) }, b = { ...back, x: bx };
+        const rest = spots.slice(0, i).filter((q) => q !== front && q.stack.length);
+        return { fx: f.x, bx, cost: [f, ...rest].reduce((n, q) => n + 2 * headHidden(q, b) + 0.3 * hidden(q, b), step / 20) };
+      }));
+      // Longer steps cost more, so they are only taken where a short one would leave a head covered.
+      const best = options.reduce((a, o) => (o.cost < a.cost ? o : a));
+      front.x = best.fx; back.x = best.bx; front.moved = back.moved = true;
     }
   });
   return spots.reverse();

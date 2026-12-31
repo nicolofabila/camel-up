@@ -258,7 +258,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
           return <span key={i} className="no" style={{ left: `calc(var(--u) * ${x - b * 24})`, top: `calc(var(--u) * ${y + a * 23})` }}>{i + 1}</span>;
         })}
         {view.tiles.filter((t) => !(placing && t.owner === view.you)).map((t) => (
-          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'} ${stood.some((q) => q.pos === t.space && !q.stack.length && q.lane) ? 'aside' : ''}`} style={tileSpot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
+          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'}`} style={tileSpot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
         ))}
         <div className="centre">{centre}</div>
         {placing ? spaces.map((s) => (

@@ -65,7 +65,6 @@ h1, h2, h3, b, .big { font-family: Big, monospace; font-weight: 400; font-size: 
 .no { color: #f0c080; pointer-events: none; }
 .tile { width: calc(var(--u) * 23); height: calc(var(--u) * 20); border: calc(var(--u) * 1) solid var(--ink); color: #fff; text-align: center; line-height: .95; padding-top: calc(var(--u) * 1); } .tile.ahead { background: var(--teal); } .tile.backw { background: #b03050; } .tile.pick { border-color: #fff; }
 .plus { width: calc(var(--u) * 22); height: calc(var(--u) * 20); background: #fff0a0; color: var(--ink); border: calc(var(--u) * 1) solid #fff; font-family: Big, monospace; }
-.tile.aside { width: calc(var(--u) * 20); }
 .spot { width: calc(var(--u) * 34); height: calc(var(--u) * 28); } .spot.on { border: calc(var(--u) * 1) solid #fff; }
 .centre { position: absolute; left: calc(var(--u) * 55); width: calc(var(--u) * 85); top: calc(var(--u) * 48); bottom: calc(var(--u) * 48); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 2); text-align: center; white-space: nowrap; }
 .centre > * { flex-shrink: 0; } .centre .row { width: 100%; } .centre .btn { min-height: calc(var(--u) * 18); padding-top: calc(var(--u) * 2); padding-bottom: calc(var(--u) * 4); } .centre > .btn { width: calc(var(--u) * 76); } .centre .roll { min-height: calc(var(--u) * 26); }
