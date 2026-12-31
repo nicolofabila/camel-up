@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { camelName, type Pile, type View } from '@/lib/engine';
+import { camelName, partnerOf, type Pile, type View } from '@/lib/engine';
 import { BetCard, Btn, Coin, Face, Portrait, signed } from './bits';
 import { play } from './sound';
 
@@ -18,10 +18,12 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
       <div className="line"><span>Bets</span><span>Won / Coins</span></div>
       <ul className="scroll">{s.rows.map((r) => {
         const p = view.players.find((q) => q.id === r.id);
+        const mateId = partnerOf(view.teams, r.id);
+        const mate = view.players.find((q) => q.id === mateId);
         return (
           <li key={r.id} className={r.id === view.you ? 'rowcard me' : 'rowcard'}>
-            <Face p={p} /><span className="who">{r.id === view.you ? 'YOU' : p?.name}</span>
-            <span className="bets">{!!r.bonus && <span className="bonus">Team +{r.bonus}</span>}{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : !r.bonus && <i>No bet</i>}</span>
+            <Face p={p} /><span className="who">{r.id === view.you ? 'YOU' : p?.name}{mate && <em>+ {mate.id === view.you ? 'YOU' : mate.name}</em>}</span>
+            <span className="bets">{mate && <span className="bonus" role="img" aria-label={`Partner ${mate.name}, bonus ${r.bonus ?? 0}`}><Face p={mate} />+{r.bonus ?? 0}</span>}{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <i>No bet</i>}</span>
             <span className={r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'same'}>{signed(r.total)}</span><span className="num"><Coin />{r.coins}</span>
           </li>
         );
