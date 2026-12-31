@@ -5,6 +5,7 @@ import { ChatPop, ChatSheet, useChat } from './Chat';
 import { Home, Lobby } from './Start';
 import { Race } from './Race';
 import { Results } from './Results';
+import { fit } from './fit';
 import { initSound } from './sound';
 import { useRoom } from './useRoom';
 
@@ -20,16 +21,23 @@ export default function App() {
 
   useEffect(initSound, []);
   useEffect(() => {
-    // One logical pixel (--u) in real pixels. Short phones get a shorter track before anything shrinks.
-    const fit = () => {
-      const u = Math.min(innerWidth / 195, innerHeight / 351, 4);
-      document.documentElement.style.setProperty('--u', `${u}px`);
-      document.documentElement.style.setProperty('--rows', String(innerHeight / u));
+    // Notches, rounded corners and side controls differ on every edge, so measure all four.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.append(probe);
+    const refit = () => {
+      const c = getComputedStyle(probe), px = (v: string) => parseFloat(v) || 0;
+      const f = fit(innerWidth - px(c.paddingLeft) - px(c.paddingRight), innerHeight - px(c.paddingTop) - px(c.paddingBottom));
+      const root = document.documentElement;
+      root.style.setProperty('--u', `${f.u}px`);
+      root.style.setProperty('--rows', String(f.rows));
+      root.classList.toggle('wide', f.wide);
       dispatchEvent(new Event('fit'));
     };
-    fit();
-    addEventListener('resize', fit);
-    return () => removeEventListener('resize', fit);
+    refit();
+    addEventListener('resize', refit);
+    addEventListener('orientationchange', refit);
+    return () => { removeEventListener('resize', refit); removeEventListener('orientationchange', refit); probe.remove(); };
   }, []);
   useEffect(() => {
     if (!error) return;

@@ -6,6 +6,7 @@ import {
 } from '@/lib/engine';
 import type { Room } from './App';
 import { BetCard, Btn, Coin, Face, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { trackHalf } from './fit';
 import { LogList, What } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
 import { arrange, DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
@@ -114,9 +115,8 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
   useEffect(() => { void loadSheets().then(setSheets); setSoundState(soundOn()); }, []);
   useEffect(() => {
     const fit = () => {
-      const rows = Number(getComputedStyle(document.documentElement).getPropertyValue('--rows')) || 400;
-      const rest = 18 + (twoRows ? 40 : 21) + 107;
-      setHh(Math.round(Math.max(72, Math.min(116, (rows - rest - 40) / 2))));
+      const root = document.documentElement;
+      setHh(trackHalf(Number(getComputedStyle(root).getPropertyValue('--rows')) || 400, root.classList.contains('wide'), twoRows));
     };
     fit();
     addEventListener('fit', fit);
