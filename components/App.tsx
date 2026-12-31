@@ -31,6 +31,7 @@ export default function App() {
         matchMedia('(hover: hover) and (pointer: fine)').matches);
       const root = document.documentElement;
       root.style.setProperty('--u', `${f.u}px`);
+      root.style.setProperty('--big', `${f.u * 1.25}px`);   // the bets are drawn larger on a computer
       root.style.setProperty('--rows', String(f.rows));
       root.classList.toggle('wide', f.wide);
       root.classList.toggle('desk', f.desk);

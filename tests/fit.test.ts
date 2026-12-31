@@ -14,7 +14,7 @@ it.each(SCREENS)('%s: everything fits', (_name, w, h, wide) => {
   expect(box.cols * f.u).toBeLessThanOrEqual(w + 0.01);
   for (const two of [true, false]) {
     const track = 2 * trackHalf(f.rows, wide, two) + 40;
-    expect(track + (wide ? 0 : 136 + (two ? 19 : 0))).toBeLessThanOrEqual(f.rows + 0.01);
+    expect(track + (wide ? 0 : 142 + (two ? 19 : 0))).toBeLessThanOrEqual(f.rows + 0.01);
   }
 });
 

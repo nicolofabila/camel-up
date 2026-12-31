@@ -92,6 +92,43 @@ function pileCards(bets: View['race'][Pile]) {
   return bets.filter((b) => b.camel || room-- > 0);
 }
 
+/** Sends coins from the middle of the track to whoever earned them, and marks what anyone lost. */
+function payOut(before: Record<string, number>, after: Record<string, number>, from: Element | null) {
+  if (!from || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const a = from.getBoundingClientRect();
+  let paid = false;
+  for (const id of Object.keys(after)) {
+    const n = after[id] - (before[id] ?? after[id]);
+    const chip = n && document.querySelector<HTMLElement>(`.chip[data-id="${id}"]`);
+    if (!chip) continue;
+    const b = chip.getBoundingClientRect();
+    const say = () => {
+      const s = document.createElement('span');
+      s.className = `gain ${n > 0 ? '' : 'loss'}`; s.textContent = n > 0 ? `+${n}` : String(n);
+      s.style.left = `${b.right}px`; s.style.top = `${b.bottom}px`;
+      document.body.append(s); setTimeout(() => s.remove(), 1000);
+    };
+    if (n < 0) { say(); continue; }
+    paid = true;
+    const coins = Math.min(n, 6);
+    for (let i = 0; i < coins; i++) {
+      const c = document.createElement('i');
+      c.className = 'coin flying'; document.body.append(c);
+      const x = a.left + a.width / 2, y = a.top + a.height / 2, X = b.left + b.width / 2, Y = b.top + b.height / 2;
+      const fly = c.animate([
+        { transform: `translate(${x}px, ${y}px)` },
+        { transform: `translate(${(x + X) / 2 + (i % 2 ? 24 : -24)}px, ${(y + Y) / 2}px) scale(1.7)` },
+        { transform: `translate(${X}px, ${Y}px)` },
+      ], { duration: 520, delay: i * 70, easing: 'steps(14)', fill: 'both' });
+      fly.onfinish = () => {
+        c.remove();
+        if (i === coins - 1) { say(); chip.animate([{ filter: 'brightness(1.7)' }, { filter: 'none' }], { duration: 300, easing: 'steps(3)' }); }
+      };
+    }
+  }
+  if (paid) setTimeout(() => play('coin'), 480);
+}
+
 export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode; room: Room; onOver: () => void }) {
   const { shown, hop, moving, rolling } = usePlayback(view);
   const [thrown, setThrown] = useState(false);       // my tap, before the server answers
@@ -142,6 +179,12 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
     if (!turnKey) return;
     if (turnKey.endsWith(`:${view.you}`)) { play('turn'); navigator.vibrate?.(40); } else play('next');
   }, [turnKey, view.you]);
+
+  const purse = useRef(shown.coins);
+  useEffect(() => {
+    if (purse.current !== shown.coins) payOut(purse.current, shown.coins, document.querySelector('.track .centre'));
+    purse.current = shown.coins;
+  }, [shown.coins]);
 
   // Keyboard play: each button names its key, so a shortcut can only do what a click could do right now.
   useEffect(() => {
@@ -237,11 +280,13 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
       <Btn tone={plan.dir === 1 ? 'teal' : 'dark'} aria-pressed={plan.dir === 1} sub="Ahead" onClick={() => setPlan({ ...plan, dir: 1 })}>+1</Btn>
       <Btn tone={plan.dir === -1 ? 'red' : 'dark'} aria-pressed={plan.dir === -1} sub="Back" onClick={() => setPlan({ ...plan, dir: -1 })}>-1</Btn>
     </div>
-    <Btn data-key="enter" disabled={!free || !plan.space} onClick={() => plan.space && send({ type: 'tile', space: plan.space, dir: plan.dir })}>Place</Btn>
-    <Btn tone="dark" data-key="escape" onClick={() => setPlan(null)}>Cancel</Btn>
+    <div className="row">
+      <Btn data-key="enter" disabled={!free || !plan.space} onClick={() => plan.space && send({ type: 'tile', space: plan.space, dir: plan.dir })}>Place</Btn>
+      <Btn tone="dark" className="shut" data-key="escape" aria-label="Cancel" onClick={() => setPlan(null)}>X</Btn>
+    </div>
   </>;
   else if (plan && !teaming) centre = <>
-    <span className="gold">{plan.kind === 'leg' ? 'Leg bet' : `Secret ${plan.pile}`}</span>
+    <span className="gold">{plan.kind === 'leg' ? 'Leg bet' : `Race ${plan.pile}`}</span>
     {plan.camel ? <Portrait c={plan.camel} /> : <span>Pick a camel</span>}
     <Btn data-key="enter" disabled={!free || !plan.camel} onClick={() => plan.camel && send(plan.kind === 'leg' ? { type: 'leg', camel: plan.camel } : { type: 'race', pile: plan.pile, camel: plan.camel })}>
       {plan.camel ? `Bet ${camelName(plan.camel)}` : 'Bet'}</Btn>
@@ -271,18 +316,18 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
       <div className="top" style={desk ? undefined : { height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
-        <div className="chips" style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 60)))` : `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
+        <div className="chips" style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 80)))` : `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
           {players.map((p) => {
             const mate = partnerOf(view.teams, p.id);
             const bets = view.tickets.filter((t) => t.owner === p.id);
             const secret = (pile: Pile) => view.race[pile].filter((b) => b.owner === p.id).length;
             return (
-              <button type="button" key={p.id}
+              <button type="button" key={p.id} data-id={p.id}
                 aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
                 disabled={teaming && !mates.includes(p.id)} aria-pressed={teaming ? partner === p.id : undefined}
                 onClick={() => (teaming ? setPlan({ kind: 'team', id: p.id }) : setLooking(p.id))}
                 className={`chip ${teaming ? (partner === p.id ? 'chosen' : mates.includes(p.id) ? 'open' : 'dim') : p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}>
-                <span className="id"><Face p={p} /><span>{tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></span>
+                <span className="id"><Face p={p} /><span className="called">{desk && count < 7 && p.id !== view.you ? p.name : tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></span>
                 {teaming && <span className="tags">{bets.map((t, i) => <i key={i} className={`tag ${t.camel}`}>{t.value}</i>)}{!bets.length && <em>No bets</em>}</span>}
                 {teaming && secret('winner') + secret('loser') > 0 && <span className="tags">{(['winner', 'loser'] as Pile[]).map((pile) => secret(pile) > 0 && <i key={pile} className={`tag wide ${pile}`}>{pile[0]}{secret(pile)}</i>)}</span>}
                 {mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
@@ -311,6 +356,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
           <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'}`} style={tileSpot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
         ))}
         <div className="centre">{centre}</div>
+        {mine && <div key={turnKey} className="yourturn" aria-hidden="true">Your turn!</div>}
         {placing ? spaces.map((s) => (
           <button key={s} type="button" aria-label={`Space ${s}`} className={plan.space === s ? `tile pick ${plan.dir > 0 ? 'ahead' : 'backw'}` : 'plus'} style={spot(s)} onClick={() => setPlan({ ...plan, space: s })}>{plan.space === s ? <>{plan.dir > 0 ? '+1' : '-1'}<br />YOU</> : '+'}</button>
         )) : shown.board.map((st, s) => st.length > 0 && (
@@ -321,15 +367,15 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
       <div className="piles">{(['winner', 'loser'] as Pile[]).map((pile) => (
         <button key={pile} type="button" data-key={pile[0]} className={`pile ${pile} ${plan?.kind === 'race' && plan.pile === pile ? 'on' : ''}`} aria-label={`${free ? 'Bet on' : 'See your bets on'} the race ${pile}, ${view.race[pile].length} bets so far`}
           onClick={() => { if (!free) { setLooking(view.you); return; } setZoom(null); setPlan({ kind: 'race', pile, camel: null }); }}>
-          <span>{pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`back mine ${b.camel}`} role="img" aria-label={`Your bet: ${camelName(b.camel)}`} /> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
+          <span>Race {pile}</span><span className="backs">{pileCards(view.race[pile]).map((b, i) => (b.camel ? <i key={i} className={`back mine ${b.camel}`} role="img" aria-label={`Your bet: ${camelName(b.camel)}`} /> : <i key={i} className="back" />))}</span><b>{view.race[pile].length}</b>
         </button>
       ))}</div>
 
-      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: {plan.pile}</span> : <><span>{yours.length ? 'Your bets' : 'Leg bets'}</span>
-        <span className="hand">{yours.map((t, i) => (
+      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: race {plan.pile}</span> : <>{yours.length ? <span>Leg bets<br /><em className="gold">Yours</em></span> : <span>Leg bets: who leads this leg?</span>}
+        {yours.length > 0 && <span className="hand">{yours.map((t, i) => (
           <span key={i} className="slot" style={{ left: `calc(var(--u) * ${i * Math.min(32, 98 / Math.max(1, yours.length - 1))})` }}><BetCard c={t.camel} n={t.value} /></span>
-        ))}</span></>}</div>
-      <div className="cards">{RACERS.map((c) => {
+        ))}</span>}</>}</div>
+      <div className={mine ? 'cards' : 'cards resting'}>{RACERS.map((c) => {
         const racing = plan?.kind === 'race';
         const value = nextTicket(view.tickets, c);
         const rest = TICKETS.slice(view.tickets.filter((t) => t.camel === c).length + 1);
@@ -347,7 +393,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
               const good = racing ? chance >= 0.4 : value !== null && o.first * value + o.second - (1 - o.first - o.second) > 0;
               return <span className={`odds ${good ? 'good' : ''}`}>{Math.round(chance * 100)}%</span>;
             })()}
-            {racing ? <span className="word">{off ? 'Used' : camelName(c)}</span> : off ? <span className="word">Gone</span> : <><b><Coin />{value}</b><span className="rest">{rest.length ? rest.join(' ') : 'Last'}</span></>}
+            {racing ? <span className="word">{off ? 'Used' : camelName(c)}</span> : off ? <span className="word">Gone</span> : <><b><Coin />{value}</b><span className="rest">{rest.length ? <><small>then</small>{rest.join(' ')}</> : 'Last'}</span></>}
           </button>
         );
       })}</div>

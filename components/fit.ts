@@ -3,10 +3,10 @@
  * the track on the left and the rest on the right. Whichever can be drawn larger wins, so phones, foldables
  * (open, closed or turned), tablets and desktops all work without naming any device.
  */
-export const TALL = { cols: 195, rows: 351 };
-export const WIDE = { cols: 384, rows: 192 };
+export const TALL = { cols: 195, rows: 357 };
+export const WIDE = { cols: 384, rows: 194 };
 /** With a mouse there is a third column too: the log and chat, always open. */
-export const DESK = { cols: 530, rows: 214 };
+export const DESK = { cols: 555, rows: 230 };
 const MAX = 4;
 
 export function fit(width: number, height: number, mouse = false) {
@@ -19,6 +19,6 @@ export function fit(width: number, height: number, mouse = false) {
 
 /** Half the height of the track's centre line: as tall as the room left over allows. */
 export function trackHalf(rows: number, wide: boolean, twoRows: boolean, desk = false) {
-  const rest = desk ? 30 : wide ? 6 : 18 + (twoRows ? 40 : 21) + 107;
+  const rest = desk ? 30 : wide ? 6 : 18 + (twoRows ? 40 : 21) + 113;
   return Math.floor(Math.max(72, Math.min(116, (rows - rest - 40) / 2)));
 }

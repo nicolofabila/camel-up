@@ -10,8 +10,8 @@ export function Btn({ tone = 'gold', sub, children, className = '', ...rest }: {
 export const Coin = () => <i className="coin" aria-label="coins" />;
 /* eslint-disable @next/next/no-img-element */
 export const Portrait = ({ c, big }: { c: Racer; big?: boolean }) => <img className={big ? 'portrait big' : 'portrait'} src={`/sprites/${c}-card.png`} alt={camelName(c)} />;
-/** The player's character. Rooms opened before characters existed fall back to the first one. */
-export const Face = ({ p }: { p?: { face?: number } }) => <img className="face" src={`/sprites/face-${p?.face ?? 0}.png`} alt="" />;
+/** The player's character, or a robot for a bot. Rooms opened before characters existed fall back to the first one. */
+export const Face = ({ p }: { p?: { face?: number; bot?: unknown } }) => <img className="face" src={`/sprites/${p?.bot ? 'bot' : 'face'}-${p?.face ?? 0}.png`} alt="" />;
 export const BetCard = ({ c, n }: { c: Racer; n: number }) => (
   <span className={`held ${c}`} role="img" aria-label={`${camelName(c)}, pays ${n}`}><b>{n}</b><Portrait c={c} /></span>
 );
@@ -56,7 +56,7 @@ export function Rules() {
       <h3>Your turn: do one thing</h3>
       <p><b>Roll.</b> Earn 1 coin. A camel walks 1 to 3 spaces and carries everyone on its back. The top camel of the front stack is leading.</p>
       <p><b>Leg bet.</b> Tap a camel card. If it leads when the leg ends you win the number shown. Second place pays 1. Anything else costs 1.</p>
-      <p><b>Winner or Loser.</b> Secretly pick who will be first or last in the whole race. Early correct bets pay 8, 5, 3, 2, then 1. Wrong ones cost 1. Each camel can be used once.</p>
+      <p><b>Race winner or loser.</b> Secretly pick who will be first or last in the whole race. Early correct bets pay 8, 5, 3, 2, then 1. Wrong ones cost 1. Each camel can be used once.</p>
       <p><b>Tile.</b> Put it on an empty space, not beside another tile. A stack that lands there gives you 1 coin and moves 1 ahead, or 1 back and underneath. Tiles are picked up after each leg.</p>
       <p><b>Team.</b> With four or more players, pick a partner for the rest of the leg. When it ends you each also earn the other&apos;s best winning leg bet. Losses are not shared.</p>
       <h3>Legs</h3>

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { camelName, partnerOf, type Pile, type View } from '@/lib/engine';
 import { BetCard, Btn, Coin, Face, Portrait, signed } from './bits';
 import { play } from './sound';
@@ -9,6 +9,8 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
   const over = view.phase === 'over';
   const me = view.players.find((p) => p.id === view.you);
   const n = view.players.filter((p) => p.ready).length;
+  const won = (s.rows.find((r) => r.id === view.you)?.total ?? 0) > 0;
+  useEffect(() => { if (!won) return; const t = setTimeout(() => play('coin'), 400); return () => clearTimeout(t); }, [won]);
   return (
     <div className="results">
       <div className="corner">{chat}</div>
@@ -16,7 +18,7 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
       <p className="gold">{camelName(s.first)} leads, then {camelName(s.second)}</p>
       <div className="stage"><Portrait c={s.first} big /><Portrait c={s.second} /></div>
       <div className="line"><span>Bets</span><span>Won / Coins</span></div>
-      <ul className="scroll">{s.rows.map((r) => {
+      <ul className="scroll">{s.rows.map((r, row) => {
         const p = view.players.find((q) => q.id === r.id);
         const mateId = partnerOf(view.teams, r.id);
         const mate = view.players.find((q) => q.id === mateId);
@@ -24,7 +26,7 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
           <li key={r.id} className={r.id === view.you ? 'rowcard me' : 'rowcard'}>
             <Face p={p} /><span className="who">{r.id === view.you ? 'YOU' : p?.name}{mate && <em>+ {mate.id === view.you ? 'YOU' : mate.name}</em>}</span>
             <span className="bets">{mate && <span className="bonus" role="img" aria-label={`Partner ${mate.name}, bonus ${r.bonus ?? 0}`}><Face p={mate} />+{r.bonus ?? 0}</span>}{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <i>No bet</i>}</span>
-            <span className={r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'same'}>{signed(r.total)}</span><span className="num"><Coin />{r.coins}</span>
+            <span className={r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'same'} style={{ '--at': `${0.3 + row * 0.12}s` } as CSSProperties}>{signed(r.total)}</span><span className="num"><Coin />{r.coins}</span>
           </li>
         );
       })}</ul>
