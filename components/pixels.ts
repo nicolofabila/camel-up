@@ -104,11 +104,54 @@ function layout(g: Geo, pos: number, n: number) {
   return { x, y: feet, scale: Math.min(1, feet / tall), face: facing(dx, dy), dx, dy };
 }
 
+/** Something standing on the track: a stack, or a push tile (no camels). */
+export type Spot = { pos: number; stack: Camel[]; x: number; y: number; scale: number; face: Face; dx: number; dy: number; lane: -1 | 0 | 1 };
+const LANE = 10, NARROW = 0.625;
+const box = (q: Spot) => {
+  const half = (q.stack.length ? 15 : 11) * q.scale, tall = (q.stack.length ? 24 + (q.stack.length - 1) * PITCH : 20) * q.scale;
+  return { l: q.x - half, r: q.x + half, t: q.y - tall, b: q.y };
+};
+/** How much of `back` is hidden by `front`, from 0 to 1. */
+export function hidden(front: Spot, back: Spot): number {
+  const f = box(front), b = box(back);
+  const w = Math.min(f.r, b.r) - Math.max(f.l, b.l), h = Math.min(f.b, b.b) - Math.max(f.t, b.t);
+  return w > 0 && h > 0 ? (w * h) / ((b.r - b.l) * Math.min(b.b - b.t, 24)) : 0;
+}
+/**
+ * Where everything stands, back to front. A stack tall enough to hide its neighbour shares the track with it:
+ * both get smaller and take a lane each, so every camel and tile can still be seen.
+ */
+export function arrange(g: Geo, board: Board, tiles: number[]): Spot[] {
+  const spots: Spot[] = board.flatMap((stack, pos) => (stack.length ? [{ pos, stack, lane: 0 as const, ...layout(g, pos, stack.length) }] : []));
+  for (const pos of tiles) {
+    if (board[pos]?.length) continue;
+    const [x, y, dx, dy] = g.centre(pos);
+    spots.push({ pos, stack: [], x, y: y + 10, scale: 1, face: 1, dx, dy, lane: 0 });
+  }
+  spots.sort((a, b) => b.y - a.y);
+  const move = (q: Spot, lane: 1 | -1) => { q.lane = lane; q.x += lane * LANE; q.scale = Math.min(q.scale, NARROW); };
+  spots.forEach((back, i) => {
+    // The nearest thing in front decides, so three in a row zigzag.
+    for (let j = i - 1; j >= 0; j--) {
+      const front = spots[j];
+      if (!front.stack.length) continue;
+      // Covering only the feet is fine. Covering a head, even slightly, is not.
+      const cover = hidden(front, back), head = box(front).t < box(back).t;
+      if (cover <= (head ? 0.1 : 0.3)) continue;
+      if (!front.lane) {
+        const apart = front.x - back.x;
+        move(front, Math.abs(apart) > 4 ? (apart > 0 ? 1 : -1) : front.x > g.cx ? 1 : -1);
+      }
+      if (!back.lane && hidden(front, back) > 0.1) move(back, front.lane > 0 ? -1 : 1);
+    }
+  });
+  return spots.reverse();
+}
+
 export type Hop = { group: Camel[]; pos: number; lift: number };
-export function drawCamels(ctx: CanvasRenderingContext2D, s: Sheets, g: Geo, board: Board, hop: Hop | null) {
-  const spots = board.map((stack, i) => ({ stack, pos: i })).filter((q) => q.stack.length)
-    .map((q) => ({ ...q, ...layout(g, q.pos, q.stack.length) })).sort((a, b) => a.y - b.y);
+export function drawCamels(ctx: CanvasRenderingContext2D, s: Sheets, g: Geo, spots: Spot[], hop: Hop | null) {
   for (const q of spots) {
+    if (!q.stack.length) continue;
     drawStack(ctx, s, q.stack, q.x, q.y, q.scale, q.face);
     if (isSleeper(q.stack[0]) && q.y <= g.centre(q.pos)[1] + 12) arrow(ctx, Math.round(q.x), Math.round(q.y) + 4 + Math.round(Math.abs(q.dy) * 3), -q.dx, -q.dy);
   }

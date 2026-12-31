@@ -8,7 +8,7 @@ import type { Room } from './App';
 import { BetCard, Btn, Coin, Face, Portrait, Rules, Sheet, StackPicture } from './bits';
 import { LogList, What } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
-import { DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
+import { arrange, DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
 import { LegSummary } from './Results';
 import { play, setSound, soundOn } from './sound';
 
@@ -145,9 +145,9 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     ctx.setTransform(DENSITY, 0, 0, DENSITY, 0, 0); ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, W, geo.height); ctx.drawImage(base, 0, 0);
     ctx.globalAlpha = placing ? 0.4 : 1;
-    drawCamels(ctx, sheets, geo, shown.board, hop);
+    drawCamels(ctx, sheets, geo, arrange(geo, shown.board, view.tiles.map((t) => t.space)), hop);
     ctx.globalAlpha = 1;
-  }, [base, geo, sheets, shown, hop, placing]);
+  }, [base, geo, sheets, shown, hop, placing, view.tiles]);
 
   if ((view.phase === 'summary' || view.phase === 'over') && !moving && !hop)
     return <LegSummary view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
@@ -158,6 +158,11 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const left = view.timer && !turn.bot ? Math.max(0, Math.ceil(view.timer - elapsed / 1000)) : null;
   const until = (players.findIndex((p) => p.id === view.you) - view.turn + count) % count || count;
   const yours = view.tickets.filter((t) => t.owner === view.you);
+  const tileSpot = (space: number) => {
+    const q = stood.find((e) => e.pos === space && !e.stack.length);
+    return q ? { left: `calc(var(--u) * ${q.x})`, top: `calc(var(--u) * ${q.y - 10})` } : spot(space);
+  };
+  const stood = arrange(geo, shown.board, view.tiles.map((t) => t.space));
   const spot = (space: number) => { const [x, y] = geo.centre(space); return { left: `calc(var(--u) * ${x})`, top: `calc(var(--u) * ${y})` }; };
   const stackAt = (s: number) => shown.board[s] ?? [];
   const zoomed = zoom !== null ? stackAt(zoom) : [];
@@ -253,7 +258,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
           return <span key={i} className="no" style={{ left: `calc(var(--u) * ${x - b * 24})`, top: `calc(var(--u) * ${y + a * 23})` }}>{i + 1}</span>;
         })}
         {view.tiles.filter((t) => !(placing && t.owner === view.you)).map((t) => (
-          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'}`} style={spot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
+          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'} ${stood.some((q) => q.pos === t.space && !q.stack.length && q.lane) ? 'aside' : ''}`} style={tileSpot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
         ))}
         <div className="centre">{centre}</div>
         {placing ? spaces.map((s) => (
