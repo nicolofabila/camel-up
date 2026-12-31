@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { camelName, type Pile, type View } from '@/lib/engine';
-import { Btn, Coin, Portrait, signed } from './bits';
+import { BetCard, Btn, Coin, Face, Portrait, signed } from './bits';
 import { play } from './sound';
 
 export function LegSummary({ view, ready, busy, onOver }: { view: View; ready: () => void; busy: boolean; onOver: () => void }) {
@@ -19,8 +19,8 @@ export function LegSummary({ view, ready, busy, onOver }: { view: View; ready: (
         const p = view.players.find((q) => q.id === r.id);
         return (
           <li key={r.id} className={r.id === view.you ? 'rowcard me' : 'rowcard'}>
-            <span className="who">{r.id === view.you ? 'YOU' : p?.name}</span>
-            <span className="bets">{r.tickets.length ? r.tickets.map((t, i) => <span key={i} className="bet"><img className="head" src={`/sprites/${t.camel}-head.png`} alt={camelName(t.camel)} />{t.value}</span>) : <i>No bet</i>}</span>
+            <Face p={p} /><span className="who">{r.id === view.you ? 'YOU' : p?.name}</span>
+            <span className="bets">{r.tickets.length ? r.tickets.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <i>No bet</i>}</span>
             <span className={r.total > 0 ? 'up' : r.total < 0 ? 'down' : 'same'}>{signed(r.total)}</span><span className="num"><Coin />{r.coins}</span>
           </li>
         );
@@ -56,7 +56,7 @@ export function Results({ view, again, leave }: { view: View; again: () => void;
           !f.piles[pile].length && <li key={pile + '0'} className="rowcard"><i>No bets</i></li>,
           ...all.map((b, k) => b.pile === pile && (
             <li key={k} className={`rowcard tall ${k < open ? (b.won > 0 ? 'right' : 'wrong') : k === open ? 'next' : ''}`}>
-              <b>{b.i + 1}</b><span className="who">{name(b.owner)}</span>
+              <b>{b.i + 1}</b><Face p={view.players.find((p) => p.id === b.owner)} /><span className="who">{name(b.owner)}</span>
               {k < open ? <><Portrait c={b.camel} /><b className={b.won > 0 ? 'up' : 'down'}>{signed(b.won)}</b></> : <><i className="back" /><span className="gold">{k === open ? 'Next' : ''}</span></>}
             </li>
           )),
@@ -73,10 +73,10 @@ export function Results({ view, again, leave }: { view: View; again: () => void;
     <div className="results">
       <h1 className="gold">{top.length > 1 ? 'A tie!' : top[0].id === view.you ? 'You win!' : `${top[0].name} wins!`}</h1>
       <div className="podium">{[1, 0, 2].map((i) => ranked[i] && (
-        <div key={i}><span className={ranked[i].id === view.you ? 'gold' : ''}>{name(ranked[i].id)}</span><span className="num"><Coin />{ranked[i].coins}</span><div className={`step s${i + 1}`}>{place(ranked[i].coins)}</div></div>
+        <div key={i}><Face p={ranked[i]} /><span className={ranked[i].id === view.you ? 'gold' : ''}>{name(ranked[i].id)}</span><span className="num"><Coin />{ranked[i].coins}</span><div className={`step s${i + 1}`}>{place(ranked[i].coins)}</div></div>
       ))}</div>
       <ul className="scroll">{ranked.slice(3).map((p) => (
-        <li key={p.id} className={p.id === view.you ? 'rowcard me' : 'rowcard'}><i>{place(p.coins)}</i><span className="who wide">{name(p.id)}</span><span className="num"><Coin />{p.coins}</span></li>
+        <li key={p.id} className={p.id === view.you ? 'rowcard me' : 'rowcard'}><i>{place(p.coins)}</i><Face p={p} /><span className="who wide">{name(p.id)}</span><span className="num"><Coin />{p.coins}</span></li>
       ))}</ul>
       <Btn onClick={again}>Play again</Btn>
       <Btn tone="dark" onClick={leave}>Leave room</Btn>

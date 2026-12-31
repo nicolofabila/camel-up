@@ -29,7 +29,11 @@ export type Rng = () => number;
 
 export type Player = {
   id: string; token: string; name: string; tag: string; bot: Level | null;
-  coins: number; used: Racer[]; ready: boolean;
+  coins: number; used: Racer[]; ready: boolean; face: number;
+};
+export type LogEntry = {
+  who?: string; kind: 'note' | 'roll' | 'leg' | 'race' | 'tile' | 'hit' | 'leads' | 'wins';
+  text?: string; camel?: Camel; n?: number; pile?: Pile; dir?: 1 | -1;
 };
 export type RaceBet = { owner: string; camel: Racer };
 export type Ticket = { owner: string; camel: Racer; value: number };
@@ -49,7 +53,7 @@ export type State = {
   v: number; code: string; phase: 'lobby' | 'play' | 'summary' | 'over'; host: string;
   timer: 0 | 30 | 60; players: Player[]; turn: number; turnAt: number; phaseAt: number; leg: number;
   board: Board; dice: Rolled[]; tiles: Tile[]; tickets: Ticket[]; race: Record<Pile, RaceBet[]>;
-  events: RollEvent[]; nextEvent: number; log: string[]; summary: Summary | null; final: Final | null;
+  events: RollEvent[]; nextEvent: number; log: LogEntry[]; summary: Summary | null; final: Final | null;
 };
 
 export type Action =
@@ -159,6 +163,7 @@ function makeTag(name: string, players: Player[]): string {
 
 const newPlayer = (id: string, token: string, name: string, players: Player[], bot: Level | null): Player => ({
   id, token, name, tag: makeTag(name, players), bot, coins: START_COINS, used: [], ready: false,
+  face: Array.from({ length: MAX_PLAYERS }, (_, i) => i).find((i) => !players.some((q) => q.face === i)) ?? 0,
 });
 
 export function createRoom(code: string, id: string, token: string, rawName: unknown, now: number): State {
@@ -186,14 +191,14 @@ function startRace(s: State, now: number, rng: Rng) {
   for (const c of shuffle([...SLEEPERS], rng)) s.board[FINISH - d3(rng)].push(c);
   Object.assign(s, {
     phase: 'play', leg: 1, dice: [], tiles: [], tickets: [], race: { winner: [], loser: [] },
-    events: [], log: ['The race begins'], summary: null, final: null,
+    events: [], log: [{ kind: 'note', text: 'The race begins' }], summary: null, final: null,
     turn: Math.floor(rng() * s.players.length), turnAt: now, phaseAt: now,
   });
 }
 
 /* ---------- playing ---------- */
 
-const say = (s: State, m: string) => { s.log.push(m); if (s.log.length > 80) s.log.shift(); };
+const say = (s: State, m: LogEntry) => { s.log.push(m); if (s.log.length > 80) s.log.shift(); };
 const byId = (s: State, id: string) => s.players.find((p) => p.id === id);
 const pay = (p: Player, n: number) => { p.coins = Math.max(0, p.coins + n); };
 
@@ -229,7 +234,7 @@ function scoreRace(s: State) {
 function nextLeg(s: State, now: number) {
   Object.assign(s, { phase: 'play', leg: s.leg + 1, dice: [], tiles: [], tickets: [], summary: null, turnAt: now, phaseAt: now });
   for (const p of s.players) p.ready = false;
-  say(s, `Leg ${s.leg} begins`);
+  say(s, { kind: 'note', text: `Leg ${s.leg}` });
 }
 
 function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
@@ -239,9 +244,9 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     s.board = m.board;
     s.dice.push(die);
     pay(p, 1);
-    say(s, `${p.name} rolled ${camelName(die.camel)} ${die.n}`);
+    say(s, { kind: 'roll', who: p.id, camel: die.camel, n: die.n });
     const owner = m.hit && byId(s, m.hit.owner);
-    if (owner) { pay(owner, 1); say(s, `${owner.name}'s tile was hit: +1 coin`); }
+    if (owner) { pay(owner, 1); say(s, { kind: 'hit', who: owner.id }); }
     s.events.push({
       id: s.nextEvent++, player: p.id, camel: die.camel, n: die.n, group: m.group, from: m.from, to: m.to,
       hit: m.hit, board: m.board, dice: s.dice.slice(),
@@ -251,11 +256,11 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     s.turnAt = now + ROLL_MS;
     if (m.finished) {
       scoreLeg(s); scoreRace(s); s.phase = 'over'; s.phaseAt = now;
-      say(s, `${camelName(s.final!.winner)} wins the race`);
+      say(s, { kind: 'wins', camel: s.final!.winner });
     } else if (s.dice.length >= DICE_PER_LEG) {
       scoreLeg(s); s.phase = 'summary'; s.phaseAt = now;
       for (const q of s.players) q.ready = !!q.bot;
-      say(s, `${camelName(s.summary!.first)} leads leg ${s.leg}`);
+      say(s, { kind: 'leads', camel: s.summary!.first, n: s.leg });
     }
     return;
   }
@@ -263,19 +268,19 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
     if (!RACERS.includes(a.camel)) fail('Unknown camel');
     const value = nextTicket(s.tickets, a.camel) ?? fail('No bets left on that camel');
     s.tickets.push({ owner: p.id, camel: a.camel, value });
-    say(s, `${p.name} bet ${camelName(a.camel)} ${value} this leg`);
+    say(s, { kind: 'leg', who: p.id, camel: a.camel, n: value });
   } else if (a.type === 'race') {
     if (!RACERS.includes(a.camel) || (a.pile !== 'winner' && a.pile !== 'loser')) fail('Unknown bet');
     if (p.used.includes(a.camel)) fail('You already used that camel');
     p.used.push(a.camel);
     s.race[a.pile].push({ owner: p.id, camel: a.camel });
-    say(s, `${p.name} bet on the race ${a.pile}`);
+    say(s, { kind: 'race', who: p.id, pile: a.pile });
   } else if (a.type === 'tile') {
     if (a.dir !== 1 && a.dir !== -1) fail('Unknown tile');
     if (!tileSpaces(s.board, s.tiles, p.id).includes(a.space)) fail('A tile cannot go there');
     s.tiles = s.tiles.filter((t) => t.owner !== p.id);
     s.tiles.push({ space: a.space, dir: a.dir, owner: p.id });
-    say(s, `${p.name} put a ${a.dir > 0 ? '+1' : '-1'} tile on ${a.space}`);
+    say(s, { kind: 'tile', who: p.id, dir: a.dir, n: a.space });
   } else fail('Unknown action');
   s.turn = (s.turn + 1) % s.players.length;
   s.turnAt = now;
@@ -283,7 +288,7 @@ function takeTurn(s: State, p: Player, a: Action, now: number, rng: Rng) {
 
 function leave(s: State, p: Player, now: number, kicked = false) {
   if (s.phase === 'lobby') s.players = s.players.filter((q) => q !== p);
-  else { p.bot = 'easy'; p.token = ''; p.ready = true; say(s, `${p.name} ${kicked ? 'was kicked' : 'left'}, a bot takes over`); }
+  else { p.bot = 'easy'; p.token = ''; p.ready = true; say(s, { kind: 'note', who: p.id, text: kicked ? 'was kicked' : 'left' }); }
   if (s.phase === 'summary' && s.players.every((q) => q.ready)) nextLeg(s, now);
   if (s.host === p.id) s.host = s.players.find((q) => !q.bot)?.id ?? '';
 }

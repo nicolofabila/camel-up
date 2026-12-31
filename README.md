@@ -24,6 +24,6 @@ Rooms are kept in memory locally, so no database is needed. `npm test` checks th
 - `lib/store.ts`: saves rooms to Redis. Each save checks the version, so simultaneous taps cannot overwrite each other. Rooms expire after 6 hours without a change.
 - `app/api/rooms`: the server. It rolls the dice and hides other players' race bets until the race ends.
 - `components`: the screens. Each phone asks for updates once a second while the page is visible; those requests also play bot turns and expired timers.
-- `tools/make_sprites.py`: draws the camels.
+- `tools/make_sprites.py` and `tools/make_faces.py`: draw the camels and the player characters.
 
 Fonts: Press Start 2P and Silkscreen, under the licences in `public/fonts`.

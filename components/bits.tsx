@@ -9,8 +9,12 @@ export function Btn({ tone = 'gold', sub, children, className = '', ...rest }: {
 }
 export const Coin = () => <i className="coin" aria-label="coins" />;
 /* eslint-disable @next/next/no-img-element */
-export const Head = ({ c }: { c: Camel }) => <img className="head" src={`/sprites/${c}-head.png`} alt={camelName(c)} />;
 export const Portrait = ({ c, big }: { c: Racer; big?: boolean }) => <img className={big ? 'portrait big' : 'portrait'} src={`/sprites/${c}-card.png`} alt={camelName(c)} />;
+/** The player's character. Rooms opened before characters existed fall back to the first one. */
+export const Face = ({ p }: { p?: { face?: number } }) => <img className="face" src={`/sprites/face-${p?.face ?? 0}.png`} alt="" />;
+export const BetCard = ({ c, n }: { c: Racer; n: number }) => (
+  <span className={`held ${c}`} role="img" aria-label={`${camelName(c)}, pays ${n}`}><b>{n}</b><Portrait c={c} /></span>
+);
 export const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 export function StackPicture({ stack, scale }: { stack: Camel[]; scale: number }) {

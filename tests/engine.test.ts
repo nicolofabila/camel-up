@@ -106,6 +106,7 @@ describe('rooms', () => {
     const s = g.createRoom('TEST', 'a', 'a', 'Annabel', 0);
     for (let i = 1; i < 9; i++) g.joinRoom(s, 'q' + i, 'x', 'Anna' + i);
     expect(new Set(s.players.map((p) => p.tag)).size).toBe(9);
+    expect(new Set(s.players.map((p) => p.face)).size).toBe(9);
     expect(() => g.joinRoom(s, 'z', 'z', 'Zed')).toThrow('full');
   });
   it('passes the host on and lets a bot take over', () => {
@@ -118,7 +119,7 @@ describe('rooms', () => {
     expect(() => g.act(s, 'p1', { type: 'remove', id: 'p2' }, 0, seeded(1))).toThrow('Only the host');
     g.act(s, 'p0', { type: 'remove', id: 'p2' }, 0, seeded(1));
     expect([s.players.length, s.players[2].bot, s.players[2].token]).toEqual([3, 'easy', '']);
-    expect(s.log.at(-1)).toContain('was kicked');
+    expect(s.log.at(-1)).toMatchObject({ who: 'p2', text: 'was kicked' });
   });
   it('does not hold up the next leg when the last unready player is kicked', () => {
     const s = room(2);

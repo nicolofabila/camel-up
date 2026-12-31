@@ -5,20 +5,21 @@ import {
   type Board, type Pile, type Racer, type RollEvent, type Rolled, type View,
 } from '@/lib/engine';
 import type { Room } from './App';
-import { Btn, Coin, Head, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { BetCard, Btn, Coin, Face, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { LogList } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
 import { drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
 import { LegSummary } from './Results';
 import { play, setSound, soundOn } from './sound';
 
-type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number> };
+type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number>; log: View['log'] };
 type Plan = { kind: 'leg'; camel: Racer } | { kind: 'race'; pile: Pile; camel: Racer | null } | { kind: 'tile'; space: number | null; dir: 1 | -1 } | null;
 
 /** Plays rolls back one at a time, so nobody misses a move between updates. */
 function usePlayback(view: View) {
   const settled = useCallback((v: View): Shown => {
     const e = v.dice.length ? v.events[v.events.length - 1] : undefined;
-    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg, coins: Object.fromEntries(v.players.map((p) => [p.id, p.coins])) };
+    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg, coins: Object.fromEntries(v.players.map((p) => [p.id, p.coins])), log: v.log };
   }, []);
   const [shown, setShown] = useState(() => settled(view));
   const [hop, setHop] = useState<Hop | null>(null);
@@ -91,6 +92,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const [plan, setPlan] = useState<Plan>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [panel, setPanel] = useState<'log' | 'menu' | 'rules' | 'kick' | null>(null);
+  const [looking, setLooking] = useState<string | null>(null);
   const [sound, setSoundState] = useState(true);
   const [clock, setClock] = useState(0);
 
@@ -106,7 +108,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   useEffect(() => {
     const fit = () => {
       const rows = Number(getComputedStyle(document.documentElement).getPropertyValue('--rows')) || 400;
-      const rest = 18 + (twoRows ? 30 : 16) + 100;
+      const rest = 18 + (twoRows ? 40 : 21) + 107;
       setHh(Math.round(Math.max(72, Math.min(116, (rows - rest - 40) / 2))));
     };
     fit();
@@ -150,6 +152,9 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const onNow = rolling ? rolling.player : turn.id;
   const showing = rolling || (thrown && mine);
 
+  const seen = players.find((p) => p.id === looking);
+  const theirs = view.tickets.filter((t) => t.owner === looking);
+
   let centre;
   if (showing) centre = <>
     <DiceShow ev={rolling} who={tag(onNow)} before={shown.dice} />
@@ -187,7 +192,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
       <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <Btn tone="cream" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
     </> : <div className="waiting" aria-live="polite">
-      {moving ? null : <><b>{turn.tag}&apos;s turn</b>
+      {moving ? null : <><span className="namely"><Face p={turn} /><b>{turn.tag}&apos;s turn</b></span>
         <span className="gold">{until === 1 ? 'You are next' : `You play in ${until}`}</span>
         {left !== null && <span className="lilac">{left}s</span>}
         {!turn.bot && !view.timer && elapsed > NUDGE_MS && <Btn tone="dark" onClick={() => room.send({ type: 'nudge' })}>Roll for them</Btn>}</>}
@@ -200,7 +205,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : count + 1}, 1fr)` }}>
         {players.map((p) => (
-          <div key={p.id} className={`chip ${p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`} title={p.name}><span>{tag(p.id)}</span><b>{shown.coins[p.id] ?? p.coins}</b></div>
+          <button type="button" key={p.id} aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. See their bets`} onClick={() => setLooking(p.id)} className={`chip ${p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}><Face p={p} /><span>{tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></button>
         ))}
         {count !== 5 && logBtn}
       </div>
@@ -229,8 +234,10 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
         </button>
       ))}</div>
 
-      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: {plan.pile}</span> : <><span>Leg bets</span>
-        {yours.length > 0 && <span className="gold yours">Yours{yours.slice(0, 6).map((t, i) => <span key={i} className="bet"><Head c={t.camel} />{t.value}</span>)}</span>}</>}</div>
+      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: {plan.pile}</span> : <><span>{yours.length ? 'Your bets' : 'Leg bets'}</span>
+        <span className="hand">{yours.map((t, i) => (
+          <span key={i} className="slot" style={{ left: `calc(var(--u) * ${i * Math.min(32, 98 / Math.max(1, yours.length - 1))})` }}><BetCard c={t.camel} n={t.value} /></span>
+        ))}</span></>}</div>
       <div className="cards">{RACERS.map((c) => {
         const racing = plan?.kind === 'race';
         const value = nextTicket(view.tickets, c);
@@ -247,7 +254,17 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
         );
       })}</div>
 
-      {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><ol className="loglist">{[...view.log].reverse().map((l, i) => <li key={view.log.length - i}>{l}</li>)}</ol></Sheet>}
+      {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><LogList log={shown.log} view={view} /></Sheet>}
+      {seen && <Sheet title={seen.id === view.you ? 'You' : seen.name} close={() => setLooking(null)}>
+        <div className="profile"><Face p={seen} /><span className="num"><Coin />{shown.coins[seen.id] ?? seen.coins}</span></div>
+        <h3>Leg bets</h3>
+        <div className="wrap">{theirs.length ? theirs.map((t, i) => <BetCard key={i} c={t.camel} n={t.value} />) : <span className="lilac">None yet</span>}</div>
+        {(['winner', 'loser'] as Pile[]).map((pile) => {
+          const bets = view.race[pile].filter((b) => b.owner === seen.id);
+          return <div key={pile}><h3>Race {pile}</h3><div className="wrap">{bets.length ? bets.map((b, i) => (b.camel ? <Portrait key={i} c={b.camel} /> : <i key={i} className="back" />)) : <span className="lilac">None yet</span>}</div></div>;
+        })}
+        {kickable.some((p) => p.id === seen.id) && <Btn tone="red" disabled={room.busy} onClick={() => { if (confirm(`Kick ${seen.name}?`)) { setLooking(null); void room.send({ type: 'remove', id: seen.id }); } }}>{`Kick ${seen.name}`}</Btn>}
+      </Sheet>}
       {panel === 'rules' && <Sheet title="How to play" close={() => setPanel(null)}><Rules /></Sheet>}
       {panel === 'kick' && <Sheet title="Kick a player" close={() => setPanel(null)}>
         <p>A bot takes over their seat and coins. They cannot come back into this race.</p>

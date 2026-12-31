@@ -18,7 +18,7 @@ export default function App() {
   useEffect(() => {
     // One logical pixel (--u) in real pixels. Short phones get a shorter track before anything shrinks.
     const fit = () => {
-      const u = Math.min(innerWidth / 195, innerHeight / 338, 4);
+      const u = Math.min(innerWidth / 195, innerHeight / 351, 4);
       document.documentElement.style.setProperty('--u', `${u}px`);
       document.documentElement.style.setProperty('--rows', String(innerHeight / u));
       dispatchEvent(new Event('fit'));
