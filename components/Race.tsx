@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  camelName, DICE_PER_LEG, FINISH, isSleeper, openPartners, partnerOf, nextTicket, NUDGE_MS, RACERS, SPACES, TEAM_MIN, TICKETS, tileSpaces,
+  camelName, DICE_PER_LEG, FINISH, isSleeper, oddsFor, openPartners, partnerOf, nextTicket, NUDGE_MS, RACERS, SPACES, TEAM_MIN, TICKETS, tileSpaces,
   type Board, type Pile, type Racer, type RollEvent, type Rolled, type View,
 } from '@/lib/engine';
 import type { Room } from './App';
@@ -103,6 +103,15 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
   const [looking, setLooking] = useState<string | null>(null);
   const [sound, setSoundState] = useState(true);
   const [clock, setClock] = useState(0);
+  const [hints, setHints] = useState(false);
+  const taps = useRef<number[]>([]);
+  // Hidden switch for the host: five quick taps on the leg title show or hide the odds, on this phone only.
+  const secretTap = () => {
+    if (view.host !== view.you) return;
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 2500), now];
+    if (taps.current.length >= 5) { taps.current = []; setHints(!hints); play('coin'); }
+  };
 
   const players = view.players, count = players.length;
   const turn = players[view.turn];
@@ -130,6 +139,14 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
     if (!turnKey) return;
     if (turnKey.endsWith(`:${view.you}`)) { play('turn'); navigator.vibrate?.(40); } else play('next');
   }, [turnKey, view.you]);
+
+  // Uses what is on screen, so the odds never give a roll away before the die lands.
+  const position = hints && view.host === view.you && !moving ? JSON.stringify([shown.board, shown.dice, view.tiles]) : '';
+  const odds = useMemo(() => {
+    if (!position) return null;
+    const [board, dice, tiles] = JSON.parse(position) as [View['board'], View['dice'], View['tiles']];
+    return oddsFor({ board, dice }, tiles, Math.random);
+  }, [position]);
 
   const geo = useMemo(() => geometry(hh), [hh]);
   const base = useMemo(() => {
@@ -231,7 +248,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
 
   return (
     <div className="race">
-      <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}{chat}
+      <header><h1 onClick={secretTap}>Leg {shown.leg}</h1>{count === 5 && logBtn}{chat}
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
       <div className="top" style={{ height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
@@ -304,6 +321,13 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
             aria-label={racing ? `${camelName(c)}${off ? ', used' : ''}` : `${camelName(c)}, ${off ? 'no bets left' : `pays ${value}`}`}
             onClick={() => { setZoom(null); setPlan(plan?.kind === 'race' ? { ...plan, camel: c } : { kind: 'leg', camel: c }); }}>
             <Portrait c={c} />
+            {odds && (() => {
+              const o = odds[c];
+              const chance = plan?.kind === 'race' ? (plan.pile === 'winner' ? o.win : o.lose) : o.first;
+              // For leg bets, green means the bet earns coins on average.
+              const good = racing ? chance >= 0.4 : value !== null && o.first * value + o.second - (1 - o.first - o.second) > 0;
+              return <span className={`odds ${good ? 'good' : ''}`}>{Math.round(chance * 100)}%</span>;
+            })()}
             {racing ? <span className="word">{off ? 'Used' : camelName(c)}</span> : off ? <span className="word">Gone</span> : <><b><Coin />{value}</b><span className="rest">{rest.length ? rest.join(' ') : 'Last'}</span></>}
           </button>
         );

@@ -19,7 +19,7 @@ export const TEAM_MIN = 4;       // partners need at least this many players
 export const NUDGE_MS = 60_000;
 export const SUMMARY_MS = 30_000;
 /** Bots wait this long, so people can follow what just happened. */
-export const BOT_MS = 2500;
+export const BOT_MS = 1400;
 /** After a roll the next turn starts this much later, so every phone can watch the dice land. */
 export const ROLL_MS = 2200;
 
@@ -390,7 +390,8 @@ export function tick(s: State, now: number, rng: Rng): boolean {
 
 /* ---------- bots ---------- */
 
-function simulate(s: State, rng: Rng, wholeRace: boolean, tiles: Tile[], landed?: Map<number, number>): Board {
+type Position = Pick<State, 'board' | 'dice'>;
+function simulate(s: Position, rng: Rng, wholeRace: boolean, tiles: Tile[], landed?: Map<number, number>): Board {
   let board = s.board, dice = s.dice.slice();
   for (let guard = 0; guard < 400; guard++) {
     if (dice.length >= DICE_PER_LEG) { if (!wholeRace) break; dice = []; tiles = []; }
@@ -402,6 +403,21 @@ function simulate(s: State, rng: Rng, wholeRace: boolean, tiles: Tile[], landed?
     if (m.finished) break;
   }
   return board;
+}
+
+export type Odds = Record<Racer, { first: number; second: number; win: number; lose: number }>;
+/** Chances from public information only: the board, the dice already out and the tiles. */
+export function oddsFor(s: Position, tiles: Tile[], rng: Rng, legs = 1500, races = 400): Odds {
+  const out = Object.fromEntries(RACERS.map((c) => [c, { first: 0, second: 0, win: 0, lose: 0 }])) as Odds;
+  for (let i = 0; i < legs; i++) {
+    const [a, b] = ranking(simulate(s, rng, false, tiles));
+    out[a].first += 1 / legs; out[b].second += 1 / legs;
+  }
+  for (let i = 0; i < races; i++) {
+    const o = ranking(simulate(s, rng, true, tiles));
+    out[o[0]].win += 1 / races; out[o[o.length - 1]].lose += 1 / races;
+  }
+  return out;
 }
 
 export function chooseBot(s: State, p: Player, rng: Rng): Action {
