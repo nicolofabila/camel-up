@@ -352,12 +352,12 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
         );
       })}</div>
 
+      {desk && <p className="keys"><span><b>R</b> Roll</span><span><b>T</b> Tile</span>{count >= TEAM_MIN && <span><b>P</b> Partner</span>}<span><b>1-5</b> Leg bet</span><span><b>W</b> <b>L</b> Race bet</span><span><b>Enter</b> OK</span><span><b>Esc</b> Back</span></p>}
       {desk && <aside className="side">
         <h2>Log</h2>
         <div className="scroll"><LogList log={shown.log} view={view} /></div>
         <h2>Chat</h2>
         <div className="chat"><ChatBox view={view} send={room.chat} /></div>
-        <p className="keys"><b>R</b> Roll <b>T</b> Tile {count >= TEAM_MIN && <><b>P</b> Partner </>}<b>1-5</b> Leg bet <b>W</b> <b>L</b> Race bet <b>Enter</b> OK <b>Esc</b> Back</p>
       </aside>}
 
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><LogList log={shown.log} view={view} /></Sheet>}

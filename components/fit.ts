@@ -6,7 +6,7 @@
 export const TALL = { cols: 195, rows: 351 };
 export const WIDE = { cols: 384, rows: 192 };
 /** With a mouse there is a third column too: the log and chat, always open. */
-export const DESK = { cols: 530, rows: 192 };
+export const DESK = { cols: 530, rows: 214 };
 const MAX = 4;
 
 export function fit(width: number, height: number, mouse = false) {
