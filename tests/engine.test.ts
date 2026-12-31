@@ -113,6 +113,19 @@ describe('rooms', () => {
     g.act(s, 'p0', { type: 'leave' }, 0, seeded(1));
     expect([s.host, s.players[0].bot]).toEqual(['p1', 'easy']);
   });
+  it('lets only the host kick, and gives a kicked seat to a bot', () => {
+    const s = room(3);
+    expect(() => g.act(s, 'p1', { type: 'remove', id: 'p2' }, 0, seeded(1))).toThrow('Only the host');
+    g.act(s, 'p0', { type: 'remove', id: 'p2' }, 0, seeded(1));
+    expect([s.players.length, s.players[2].bot, s.players[2].token]).toEqual([3, 'easy', '']);
+    expect(s.log.at(-1)).toContain('was kicked');
+  });
+  it('does not hold up the next leg when the last unready player is kicked', () => {
+    const s = room(2);
+    s.phase = 'summary'; s.players[0].ready = true;
+    g.act(s, 'p0', { type: 'remove', id: 'p1' }, 5, seeded(1));
+    expect([s.phase, s.leg]).toEqual(['play', 2]);
+  });
   it('rolls for a player whose timer runs out', () => {
     const s = room();
     expect(g.tick(s, 20_000, seeded(1))).toBe(false);

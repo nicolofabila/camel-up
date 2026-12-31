@@ -39,7 +39,7 @@ export function useRoom() {
     if (!s) return;
     const r = await call(`/api/rooms/${s.code}?v=${version.current}`, s);
     if (seat.current !== s) return;
-    if (r.status === 404 || r.status === 403) { drop(); setError(r.data?.error ?? 'That room has closed'); return; }
+    if (r.status === 404 || r.status === 403) { drop(); setError(r.status === 403 ? 'You were removed from the room' : 'That room has closed'); return; }
     setOffline(!r.ok);
     if (r.ok && r.data.view) accept(r.data.view);
   }, [accept, drop]);

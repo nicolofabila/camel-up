@@ -6,23 +6,24 @@ import {
 } from '@/lib/engine';
 import type { Room } from './App';
 import { Btn, Coin, Head, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
 import { drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
 import { LegSummary } from './Results';
 import { play, setSound, soundOn } from './sound';
 
-const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8] };
-type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number };
+type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number> };
 type Plan = { kind: 'leg'; camel: Racer } | { kind: 'race'; pile: Pile; camel: Racer | null } | { kind: 'tile'; space: number | null; dir: 1 | -1 } | null;
 
 /** Plays rolls back one at a time, so nobody misses a move between updates. */
 function usePlayback(view: View) {
   const settled = useCallback((v: View): Shown => {
     const e = v.dice.length ? v.events[v.events.length - 1] : undefined;
-    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg };
+    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg, coins: Object.fromEntries(v.players.map((p) => [p.id, p.coins])) };
   }, []);
   const [shown, setShown] = useState(() => settled(view));
   const [hop, setHop] = useState<Hop | null>(null);
   const [moving, setMoving] = useState(false);
+  const [rolling, setRolling] = useState<RollEvent | null>(null);
   const seen = useRef(view.nextEvent);
   const latest = useRef(view);
   const running = useRef(false);
@@ -50,15 +51,19 @@ function usePlayback(view: View) {
         seen.current = ev.id + 1;
         const behind = latest.current.events.filter((q) => q.id > ev.id).length;
         const quick = behind > 1 || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
-        play('roll');
-        if (!quick) {
+        if (quick) play('roll');
+        else {
+          // The dice land before anything else on screen gives the result away.
+          setRolling(ev);
+          await new Promise((ok) => setTimeout(ok, SHOW_MS));
+          setRolling(null);
           const crowd = new Set(ev.group);
           setShown((s) => ({ ...s, dice: ev.dice, last: ev, board: s.board.map((st) => st.filter((c) => !crowd.has(c))) }));
           const back = isSleeper(ev.camel);
           const end = back && ev.to > ev.from ? ev.to - SPACES : ev.to;
           const hops = Math.max(1, Math.abs(end - ev.from));
           let step = -1;
-          await animate(260 * hops + 150, (t) => {
+          await animate(200 * hops + 100, (t) => {
             const at = t * hops;
             if (Math.floor(at) !== step) { step = Math.floor(at); play('step'); }
             const pos = ev.from + (end - ev.from) * t;
@@ -74,26 +79,18 @@ function usePlayback(view: View) {
       if (live.current) { setShown(settled(latest.current)); setMoving(false); }
     })();
   }, [view, settled]);
-  return { shown, hop, moving };
-}
-
-function DieFace({ d, fresh }: { d?: Rolled; fresh: boolean }) {
-  if (!d) return <span className="die" aria-label="Not rolled yet" />;
-  return (
-    <span className={`die ${d.camel} ${fresh ? 'fresh' : ''}`} role="img" aria-label={`${camelName(d.camel)} ${d.n}`}>
-      {Array.from({ length: 9 }, (_, i) => <i key={i} className={PIPS[d.n].includes(i) ? 'pip' : ''} />)}
-    </span>
-  );
+  return { shown, hop, moving, rolling };
 }
 
 export function Race({ view, room, onOver }: { view: View; room: Room; onOver: () => void }) {
-  const { shown, hop, moving } = usePlayback(view);
+  const { shown, hop, moving, rolling } = usePlayback(view);
+  const [thrown, setThrown] = useState(false);       // my tap, before the server answers
   const canvas = useRef<HTMLCanvasElement>(null);
   const [sheets, setSheets] = useState<Sheets | null>(null);
   const [hh, setHh] = useState(100);
   const [plan, setPlan] = useState<Plan>(null);
   const [zoom, setZoom] = useState<number | null>(null);
-  const [panel, setPanel] = useState<'log' | 'menu' | 'rules' | null>(null);
+  const [panel, setPanel] = useState<'log' | 'menu' | 'rules' | 'kick' | null>(null);
   const [sound, setSoundState] = useState(true);
   const [clock, setClock] = useState(0);
 
@@ -103,6 +100,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const free = mine && !room.busy;
   const tag = (id: string) => (id === view.you ? 'YOU' : players.find((p) => p.id === id)?.tag ?? '?');
   const twoRows = count > 4;
+  const kickable = view.host === view.you ? players.filter((p) => !p.bot && p.id !== view.you) : [];
 
   useEffect(() => { void loadSheets().then(setSheets); setSoundState(soundOn()); }, []);
   useEffect(() => {
@@ -140,7 +138,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
 
   const send: typeof room.send = async (a) => { await room.send(a); setPlan(null); setZoom(null); };
   const spaces = placing ? tileSpaces(view.board, view.tiles, view.you) : [];
-  const elapsed = clock + room.skew - view.turnAt;
+  const elapsed = Math.max(0, clock + room.skew - view.turnAt);
   const left = view.timer && !turn.bot ? Math.max(0, Math.ceil(view.timer - elapsed / 1000)) : null;
   const until = (players.findIndex((p) => p.id === view.you) - view.turn + count) % count || count;
   const yours = view.tickets.filter((t) => t.owner === view.you);
@@ -149,8 +147,15 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const zoomed = zoom !== null ? stackAt(zoom) : [];
   const logBtn = <button type="button" className="chip log" onClick={() => setPanel('log')}>Log</button>;
 
+  const onNow = rolling ? rolling.player : turn.id;
+  const showing = rolling || (thrown && mine);
+
   let centre;
-  if (zoomed.length) centre = (
+  if (showing) centre = <>
+    <DiceShow ev={rolling} who={tag(onNow)} before={shown.dice} />
+    <div className="dice">{Array.from({ length: DICE_PER_LEG }, (_, i) => <DieFace key={i} d={shown.dice[i]} fresh={false} />)}</div>
+  </>;
+  else if (zoomed.length) centre = (
     <button type="button" className="zoom" onClick={() => setZoom(null)}>
       <b className="gold">{zoom === FINISH ? 'Finish' : `Space ${zoom}`}</b><span>{camelName(zoomed[zoomed.length - 1])} on top</span>
       <StackPicture stack={zoomed} scale={Math.min(1.8, (2 * hh - 96) / (28 + (zoomed.length - 1) * 11))} />
@@ -179,7 +184,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span>
     <div className="dice">{Array.from({ length: DICE_PER_LEG }, (_, i) => <DieFace key={i} d={shown.dice[i]} fresh={i === shown.dice.length - 1} />)}</div>
     {mine ? <>
-      <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => send({ type: 'roll' })}>Roll</Btn>
+      <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <Btn tone="cream" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
     </> : <div className="waiting" aria-live="polite">
       {moving ? null : <><b>{turn.tag}&apos;s turn</b>
@@ -194,8 +199,8 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
       <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : count + 1}, 1fr)` }}>
-        {players.map((p, i) => (
-          <div key={p.id} className={`chip ${i === view.turn ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`} title={p.name}><span>{tag(p.id)}</span><b>{p.coins}</b></div>
+        {players.map((p) => (
+          <div key={p.id} className={`chip ${p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`} title={p.name}><span>{tag(p.id)}</span><b>{shown.coins[p.id] ?? p.coins}</b></div>
         ))}
         {count !== 5 && logBtn}
       </div>
@@ -244,12 +249,17 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
 
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><ol className="loglist">{[...view.log].reverse().map((l, i) => <li key={view.log.length - i}>{l}</li>)}</ol></Sheet>}
       {panel === 'rules' && <Sheet title="How to play" close={() => setPanel(null)}><Rules /></Sheet>}
+      {panel === 'kick' && <Sheet title="Kick a player" close={() => setPanel(null)}>
+        <p>A bot takes over their seat and coins. They cannot come back into this race.</p>
+        {kickable.map((p) => (
+          <Btn key={p.id} tone="red" disabled={room.busy} onClick={() => { if (confirm(`Kick ${p.name}?`)) void room.send({ type: 'remove', id: p.id }); }}>{`Kick ${p.name}`}</Btn>
+        ))}
+        {!kickable.length && <p>Only bots are left.</p>}
+      </Sheet>}
       {panel === 'menu' && <Sheet title={`Room ${view.code}`} close={() => setPanel(null)}>
         <Btn tone="cream" onClick={() => setPanel('rules')}>How to play</Btn>
         <Btn tone="cream" onClick={() => { setSound(!sound); setSoundState(!sound); }}>Sound {sound ? 'on' : 'off'}</Btn>
-        {view.host === view.you && players.filter((p) => !p.bot && p.id !== view.you).map((p) => (
-          <Btn key={p.id} tone="dark" sub="Hand over to a bot" onClick={() => { if (confirm(`Let a bot play for ${p.name}? They cannot rejoin this race.`)) void room.send({ type: 'remove', id: p.id }); }}>{p.name}</Btn>
-        ))}
+        {kickable.length > 0 && <Btn tone="dark" onClick={() => setPanel('kick')}>Kick a player</Btn>}
         <Btn tone="red" onClick={() => { if (confirm('Leave the race? A bot will take your place.')) void room.send({ type: 'leave' }); }}>Leave race</Btn>
       </Sheet>}
     </div>
