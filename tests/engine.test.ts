@@ -91,6 +91,24 @@ describe('turns and bets', () => {
   });
 });
 
+describe('chat', () => {
+  it('works in any phase, tidies text, slows spam and never touches the turn', () => {
+    const s = room(3);
+    const before = [s.turn, s.turnAt];
+    g.act(s, 'p2', { type: 'chat', text: '  hi\n\u202Ethere  ' }, 1000, seeded(1));
+    expect(s.chat[0]).toMatchObject({ who: 'p2', text: 'hi there' });
+    expect([s.turn, s.turnAt]).toEqual(before);
+    expect(() => g.act(s, 'p2', { type: 'chat', text: 'again' }, 1200, seeded(1))).toThrow('One message');
+    expect(() => g.act(s, 'p1', { type: 'chat', text: '   ' }, 1200, seeded(1))).toThrow('Write a message');
+    expect(() => g.act(s, 'p1', { type: 'chat', text: 5 as never }, 1200, seeded(1))).toThrow('Write a message');
+    s.phase = 'over';
+    for (let i = 0; i < 60; i++) g.act(s, 'p1', { type: 'chat', text: 'x'.repeat(200) }, 2000 + i * 1000, seeded(1));
+    expect(s.chat.length).toBe(40);
+    expect(s.chat.at(-1)!.text.length).toBe(g.CHAT_MAX);
+    expect(s.chat.at(-1)!.id).toBe(61);
+  });
+});
+
 describe('partners', () => {
   it('needs four players, one partner each per leg', () => {
     expect(() => g.act(room(3), 'p0', { type: 'team', id: 'p1' }, 0, seeded(1))).toThrow('cannot team up');

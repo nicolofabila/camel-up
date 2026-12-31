@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   camelName, DICE_PER_LEG, FINISH, isSleeper, openPartners, partnerOf, nextTicket, NUDGE_MS, RACERS, SPACES, TEAM_MIN, TICKETS, tileSpaces,
   type Board, type Pile, type Racer, type RollEvent, type Rolled, type View,
@@ -90,7 +90,7 @@ function pileCards(bets: View['race'][Pile]) {
   return bets.filter((b) => b.camel || room-- > 0);
 }
 
-export function Race({ view, room, onOver }: { view: View; room: Room; onOver: () => void }) {
+export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode; room: Room; onOver: () => void }) {
   const { shown, hop, moving, rolling } = usePlayback(view);
   const [thrown, setThrown] = useState(false);       // my tap, before the server answers
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -150,7 +150,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   }, [base, geo, sheets, shown, hop, placing, view.tiles]);
 
   if ((view.phase === 'summary' || view.phase === 'over') && !moving && !hop)
-    return <LegSummary view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
+    return <LegSummary chat={chat} view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
 
   const send: typeof room.send = async (a) => { await room.send(a); setPlan(null); setZoom(null); };
   const spaces = placing ? tileSpaces(view.board, view.tiles, view.you) : [];
@@ -179,6 +179,9 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
   const seen = players.find((p) => p.id === looking);
   const theirs = view.tickets.filter((t) => t.owner === looking);
 
+  const teaming = plan?.kind === 'team';
+  const partner = plan?.kind === 'team' ? plan.id : null;
+
   let centre;
   if (showing) centre = <>
     <DiceShow ev={rolling} who={tag(onNow)} before={shown.dice} />
@@ -201,14 +204,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     <Btn disabled={!free || !plan.space} onClick={() => plan.space && send({ type: 'tile', space: plan.space, dir: plan.dir })}>Place</Btn>
     <Btn tone="dark" onClick={() => setPlan(null)}>Cancel</Btn>
   </>;
-  else if (plan?.kind === 'team') centre = <>
-    <span className="gold">{plan.id ? 'Team up with' : 'Pick a player'}</span>
-    <span>{plan.id ? face(plan.id)?.name : 'above'}</span>
-    <span className="lilac">Share your<br />best leg bet</span>
-    <Btn disabled={!free || !plan.id} onClick={() => plan.id && send({ type: 'team', id: plan.id })}>Team up</Btn>
-    <Btn tone="dark" onClick={() => setPlan(null)}>Back</Btn>
-  </>;
-  else if (plan) centre = <>
+  else if (plan && !teaming) centre = <>
     <span className="gold">{plan.kind === 'leg' ? 'Leg bet' : `Secret ${plan.pile}`}</span>
     {plan.camel ? <Portrait c={plan.camel} /> : <span>Pick a camel</span>}
     <Btn disabled={!free || !plan.camel} onClick={() => plan.camel && send(plan.kind === 'leg' ? { type: 'leg', camel: plan.camel } : { type: 'race', pile: plan.pile, camel: plan.camel })}>
@@ -221,7 +217,7 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
       <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span></>}
     <div className="dice">{Array.from({ length: DICE_PER_LEG }, (_, i) => <DieFace key={i} d={shown.dice[i]} fresh={i === shown.dice.length - 1} />)}</div>
     {mine ? <>
-      <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
+      <Btn className="roll" disabled={!free} sub="+1 coin" onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <div className="row duo">
         <Btn tone="cream" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
         {count >= TEAM_MIN && <Btn tone="cream" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
@@ -229,29 +225,47 @@ export function Race({ view, room, onOver }: { view: View; room: Room; onOver: (
     </> : <div className="waiting" aria-live="polite">
       {moving ? null : <><span className="namely"><Face p={turn} /><b>{turn.tag}&apos;s turn</b></span>
         <span className="gold">{until === 1 ? 'You are next' : `You play in ${until}`}</span>
-        {left !== null && <span className="lilac">{left}s</span>}
         {!turn.bot && !view.timer && elapsed > NUDGE_MS && <Btn tone="dark" onClick={() => room.send({ type: 'nudge' })}>Roll for them</Btn>}</>}
     </div>}
   </>;
 
   return (
     <div className="race">
-      <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}
+      <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}{chat}
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
-      <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : count + 1}, 1fr)` }}>
-        {players.map((p) => (
-          <button type="button" key={p.id} aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. ${plan?.kind === 'team' ? 'Pick as partner' : 'See their bets'}`}
-            disabled={plan?.kind === 'team' && !mates.includes(p.id)} aria-pressed={plan?.kind === 'team' ? plan.id === p.id : undefined}
-            onClick={() => (plan?.kind === 'team' ? setPlan({ kind: 'team', id: p.id }) : setLooking(p.id))}
-            className={`chip ${plan?.kind === 'team' ? (plan.id === p.id ? 'chosen' : mates.includes(p.id) ? 'open' : 'dim') : p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}>
-            <Face p={p} /><span>{tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span>
-            {partnerOf(view.teams, p.id) && <i className="mate" title={`Partner: ${face(partnerOf(view.teams, p.id))?.name}`}><Face p={face(partnerOf(view.teams, p.id))} /></i>}
-          </button>
-        ))}
-        {count !== 5 && logBtn}
-      </div>
+      {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
+      <div className="top" style={{ height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
+        <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
+          {players.map((p) => {
+            const mate = partnerOf(view.teams, p.id);
+            const bets = view.tickets.filter((t) => t.owner === p.id);
+            const secret = (pile: Pile) => view.race[pile].filter((b) => b.owner === p.id).length;
+            return (
+              <button type="button" key={p.id}
+                aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
+                disabled={teaming && !mates.includes(p.id)} aria-pressed={teaming ? partner === p.id : undefined}
+                onClick={() => (teaming ? setPlan({ kind: 'team', id: p.id }) : setLooking(p.id))}
+                className={`chip ${teaming ? (partner === p.id ? 'chosen' : mates.includes(p.id) ? 'open' : 'dim') : p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}>
+                <span className="id"><Face p={p} /><span>{tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></span>
+                {teaming && <span className="tags">{bets.map((t, i) => <i key={i} className={`tag ${t.camel}`}>{t.value}</i>)}{!bets.length && <em>No bets</em>}</span>}
+                {teaming && secret('winner') + secret('loser') > 0 && <span className="tags">{(['winner', 'loser'] as Pile[]).map((pile) => secret(pile) > 0 && <i key={pile} className={`tag wide ${pile}`}>{pile[0]}{secret(pile)}</i>)}</span>}
+                {mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
+              </button>
+            );
+          })}
+          {count !== 5 && !teaming && logBtn}
+        </div>
+        {teaming && <div className="deal">
+          <p>{partner ? <>Team up with <span className="gold">{face(partner)?.name}</span>?</> : 'Pick a partner above'}</p>
+          <p className="lilac">You each also earn the other&apos;s best leg bet</p>
+          <div className="row"><Btn tone="dark" onClick={() => setPlan(null)}>Back</Btn><Btn disabled={!free || !partner} onClick={() => partner && send({ type: 'team', id: partner })}>Team up</Btn></div>
+        </div>}
+      </div></div>
 
       <div className="track" style={{ height: `calc(var(--u) * ${geo.height})` }}>
+        {left !== null && !moving && <div key={`${view.leg}:${view.turnAt}`} className={`fuse ${left <= 10 ? 'low' : ''}`} role="timer" aria-label={`${left} seconds left`}>
+          <b>{left}</b><i style={{ transform: `scaleY(${Math.max(0, Math.min(1, 1 - elapsed / 1000 / view.timer))})` }} />
+        </div>}
         <canvas ref={canvas} width={W * DENSITY} height={geo.height * DENSITY} className="pix" />
         {Array.from({ length: SPACES }, (_, i) => {
           const [x, y, a, b] = geo.centre(i + 1);

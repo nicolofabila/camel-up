@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MAX_PLAYERS, type View } from '@/lib/engine';
 import type { Room } from './App';
 import { Btn, Face, Rules, Sheet, StackPicture } from './bits';
@@ -36,7 +36,7 @@ export function Home({ room }: { room: Room }) {
   );
 }
 
-export function Lobby({ view, room }: { view: View; room: Room }) {
+export function Lobby({ view, room, chat }: { view: View; room: Room; chat: ReactNode }) {
   const host = view.host === view.you;
   const [copied, setCopied] = useState(false);
   const share = async () => {
@@ -49,6 +49,7 @@ export function Lobby({ view, room }: { view: View; room: Room }) {
   const empty = MAX_PLAYERS - view.players.length;
   return (
     <div className="lobby">
+      {chat}
       <p className="lilac">Room code</p>
       <h1>{view.code}</h1>
       <Btn tone="teal" onClick={share}>{copied ? 'Link copied' : 'Share link'}</Btn>

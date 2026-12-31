@@ -39,8 +39,8 @@ function check() {
 export async function load(code: string): Promise<State | null> {
   check();
   const raw = url ? ((await redis('HGET', key(code), 's')) as string | null) : memory.get(code);
-  // Rooms opened before partners existed have no teams yet.
-  return raw ? ({ teams: [], ...JSON.parse(raw) } as State) : null;
+  // Rooms opened before partners existed have no teams yet, and older ones no chat.
+  return raw ? ({ teams: [], chat: [], ...JSON.parse(raw) } as State) : null;
 }
 
 /** Saves as version + 1. Returns false if someone else saved first. */

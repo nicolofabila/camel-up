@@ -37,6 +37,8 @@ export type LogEntry = {
   who?: string; kind: 'note' | 'roll' | 'leg' | 'race' | 'tile' | 'hit' | 'leads' | 'wins' | 'team';
   text?: string; camel?: Camel; n?: number; pile?: Pile; dir?: 1 | -1; mate?: string;
 };
+export type ChatLine = { id: number; who: string; name: string; face: number; text: string; at: number };
+export const CHAT_MAX = 80;
 export type RaceBet = { owner: string; camel: Racer };
 export type Ticket = { owner: string; camel: Racer; value: number };
 export type RollEvent = {
@@ -56,6 +58,7 @@ export type State = {
   timer: 0 | 30 | 60; players: Player[]; turn: number; turnAt: number; phaseAt: number; leg: number;
   board: Board; dice: Rolled[]; tiles: Tile[]; tickets: Ticket[]; race: Record<Pile, RaceBet[]>; teams: [string, string][];
   events: RollEvent[]; nextEvent: number; log: LogEntry[]; summary: Summary | null; final: Final | null;
+  chat: ChatLine[];
 };
 
 export type Action =
@@ -68,6 +71,7 @@ export type Action =
   | { type: 'race'; camel: Racer; pile: Pile }
   | { type: 'tile'; space: number; dir: 1 | -1 }
   | { type: 'team'; id: string }
+  | { type: 'chat'; text: string }
   | { type: 'ready' }
   | { type: 'nudge' }
   | { type: 'again' }
@@ -184,7 +188,7 @@ export function createRoom(code: string, id: string, token: string, rawName: unk
   return {
     v: 0, code, phase: 'lobby', host: id, timer: 30, players: [newPlayer(id, token, name, [], null)],
     turn: 0, turnAt: now, phaseAt: now, leg: 0, board: emptyBoard(), dice: [], tiles: [], tickets: [],
-    race: { winner: [], loser: [] }, teams: [], events: [], nextEvent: 1, log: [], summary: null, final: null,
+    race: { winner: [], loser: [] }, teams: [], events: [], nextEvent: 1, log: [], summary: null, final: null, chat: [],
   };
 }
 
@@ -340,6 +344,14 @@ export function act(s: State, playerId: string, a: Action, now: number, rng: Rng
       s.timer = a.value; return;
     case 'start': hostOnly(); lobbyOnly(); startRace(s, now, rng); return;
     case 'leave': leave(s, p, now); return;
+    case 'chat': {
+      const text = typeof a.text === 'string' ? [...a.text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()].slice(0, CHAT_MAX).join('') : '';
+      if (!text) fail('Write a message first');
+      if (s.chat.some((c) => c.who === p.id && now - c.at < 700)) fail('One message at a time');
+      s.chat.push({ id: (s.chat.at(-1)?.id ?? 0) + 1, who: p.id, name: p.name, face: p.face, text, at: now });
+      if (s.chat.length > 40) s.chat.shift();
+      return;
+    }
     case 'ready':
       if (s.phase !== 'summary') return;
       p.ready = true;

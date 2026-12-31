@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { View } from '@/lib/engine';
+import { ChatPop, ChatSheet, useChat } from './Chat';
 import { Home, Lobby } from './Start';
 import { Race } from './Race';
 import { Results } from './Results';
@@ -13,6 +14,9 @@ export default function App() {
   // Someone may tap "Play again" while others are still reading the results: let them finish.
   const [finished, setFinished] = useState<View | null>(null);
   const [raceShown, setRaceShown] = useState(false);
+
+  const chat = useChat(view);
+  const corner = <div className="corner">{chat.button}</div>;
 
   useEffect(initSound, []);
   useEffect(() => {
@@ -38,13 +42,15 @@ export default function App() {
   let screen;
   if (!room.ready) screen = <p className="wait">Loading</p>;
   else if (!view) screen = <Home room={room} />;
-  else if (finished && raceShown) screen = <Results view={finished} again={() => { setFinished(null); if (view.phase === 'over') void room.send({ type: 'again' }); }} leave={() => { setFinished(null); void room.send({ type: 'leave' }); }} />;
-  else if (view.phase === 'lobby') screen = <Lobby view={view} room={room} />;
-  else screen = <Race key={view.code} view={view} room={room} onOver={() => setRaceShown(true)} />;
+  else if (finished && raceShown) screen = <Results chat={corner} view={finished} again={() => { setFinished(null); if (view.phase === 'over') void room.send({ type: 'again' }); }} leave={() => { setFinished(null); void room.send({ type: 'leave' }); }} />;
+  else if (view.phase === 'lobby') screen = <Lobby chat={corner} view={view} room={room} />;
+  else screen = <Race key={view.code} chat={chat.button} view={view} room={room} onOver={() => setRaceShown(true)} />;
 
   return (
     <main className="screen">
       {screen}
+      {view && chat.pop && <ChatPop line={chat.pop} open={() => chat.setOpen(true)} />}
+      {view && chat.open && <ChatSheet view={view} send={room.chat} close={() => chat.setOpen(false)} />}
       {(error || (view && room.offline)) && <div className="toast" role="alert">{error || 'Reconnecting'}</div>}
     </main>
   );
