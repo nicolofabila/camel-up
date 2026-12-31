@@ -67,32 +67,56 @@ export async function loadSheets(): Promise<Sheets> {
   return out;
 }
 
+/** How a stack stands: which way it faces, and how far it drops for each pixel towards the head. */
+export type Pose = { face: 1 | -1; slope: number };
+const FLAT: Pose = { face: 1, slope: 0 };
+/** Follow the track: right along the top, downhill on the right, left along the bottom, uphill on the left. */
+function pose(dx: number, dy: number): Pose {
+  return { face: Math.abs(dx) > 0.01 ? (dx > 0 ? 1 : -1) : dy > 0 ? 1 : -1, slope: dy * 0.5 };
+}
+
 /**
- * (x, y) is where the bottom camel's feet stand. Every camel in a stack shares one origin and the exact
+ * (x, y) is where the bottom camel's feet stand. Every camel in a stack shares one origin, pose and the exact
  * PITCH, because that is what makes each hump slot between the legs above, whichever way they face.
+ * Slopes move whole pixel columns up or down, so the art stays crisp and the stack stays locked.
  */
-export function drawStack(ctx: CanvasRenderingContext2D, s: Sheets, stack: Camel[], x: number, y: number, scale = 1) {
-  const origin = stack.every(isSleeper) ? 10 : 15;
+export function drawStack(ctx: CanvasRenderingContext2D, s: Sheets, stack: Camel[], x: number, y: number, scale = 1, { face, slope }: Pose = FLAT) {
+  const left = -(stack.every(isSleeper) ? 10 : 15) - OFF;
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y)); ctx.scale(scale, scale);
-  const put = (name: string, j: number) => ctx.drawImage(s[name], -origin - OFF, -17 - j * PITCH - OFF);
+  ctx.translate(Math.round(x), Math.round(y)); ctx.scale(scale * face, scale);
+  const put = (name: string, j: number) => {
+    const im = s[name], top = -17 - j * PITCH - OFF;
+    if (!slope) { ctx.drawImage(im, left, top); return; }
+    for (let a = 0; a < im.width;) {
+      const drop = Math.round((left + a) * slope);
+      let b = a + 1;
+      while (b < im.width && Math.round((left + b) * slope) === drop) b++;
+      ctx.drawImage(im, a, 0, b - a, im.height, left + a, top + drop, b - a, im.height);
+      a = b;
+    }
+  };
   stack.forEach((c, j) => { if (isSleeper(c)) put(`${c}-glow`, j); });
   stack.forEach((c, j) => put(c, j));
   ctx.restore();
 }
 
-const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+/** A small arrow centred on (x, y), pointing along whichever axis is stronger. */
+const arrow = (ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number) => {
   ctx.fillStyle = '#d02840';
-  for (let q = 0; q < 4; q++) ctx.fillRect(x + q, y - q, 1, 2 * q + 1);
-  ctx.fillRect(x + 4, y - 1, 7, 3);
+  const flat = Math.abs(dx) >= Math.abs(dy), way = (flat ? dx : dy) > 0 ? 1 : -1;
+  for (let q = -5; q <= 5; q++) {
+    const half = q >= 2 ? 5 - q : 1;
+    if (flat) ctx.fillRect(x + q * way, y - half, 1, 2 * half + 1); else ctx.fillRect(x - half, y + q * way, 2 * half + 1, 1);
+  }
 };
 
 /** Near the top edge a stack stands a little lower; if it is still too tall there, the whole stack shrinks. */
 function layout(g: Geo, pos: number, n: number) {
-  const [x, y] = g.centre(pos);
-  const tall = 24 + (n - 1) * PITCH;
+  const [x, y, dx, dy] = g.centre(pos);
+  const stance = pose(dx, dy);
+  const tall = 24 + (n - 1) * PITCH + Math.round(Math.abs(stance.slope) * 15);
   const feet = Math.min(Math.max(y + 10, tall), Math.max(y + 10, 50));
-  return { x, y: feet, scale: Math.min(1, feet / tall) };
+  return { x, y: feet, scale: Math.min(1, feet / tall), pose: stance, dx, dy };
 }
 
 export type Hop = { group: Camel[]; pos: number; lift: number };
@@ -100,8 +124,8 @@ export function drawCamels(ctx: CanvasRenderingContext2D, s: Sheets, g: Geo, boa
   const spots = board.map((stack, i) => ({ stack, pos: i })).filter((q) => q.stack.length)
     .map((q) => ({ ...q, ...layout(g, q.pos, q.stack.length) })).sort((a, b) => a.y - b.y);
   for (const q of spots) {
-    drawStack(ctx, s, q.stack, q.x, q.y, q.scale);
-    if (isSleeper(q.stack[0]) && q.y <= g.centre(q.pos)[1] + 12) arrow(ctx, Math.round(q.x) - 5, Math.round(q.y) + 4);
+    drawStack(ctx, s, q.stack, q.x, q.y, q.scale, q.pose);
+    if (isSleeper(q.stack[0]) && q.y <= g.centre(q.pos)[1] + 12) arrow(ctx, Math.round(q.x), Math.round(q.y) + 4 + Math.round(Math.abs(q.dy) * 4), -q.dx, -q.dy);
   }
-  if (hop) { const q = layout(g, hop.pos, hop.group.length); drawStack(ctx, s, hop.group, q.x, q.y - hop.lift, q.scale); }
+  if (hop) { const q = layout(g, hop.pos, hop.group.length); drawStack(ctx, s, hop.group, q.x, q.y - hop.lift, q.scale, q.pose); }
 }
