@@ -1,0 +1,257 @@
+'use client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  camelName, DICE_PER_LEG, FINISH, isSleeper, nextTicket, NUDGE_MS, RACERS, SPACES, TICKETS, tileSpaces,
+  type Board, type Pile, type Racer, type RollEvent, type Rolled, type View,
+} from '@/lib/engine';
+import type { Room } from './App';
+import { Btn, Coin, Head, Portrait, Rules, Sheet, StackPicture } from './bits';
+import { drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
+import { LegSummary } from './Results';
+import { play, setSound, soundOn } from './sound';
+
+const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8] };
+type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number };
+type Plan = { kind: 'leg'; camel: Racer } | { kind: 'race'; pile: Pile; camel: Racer | null } | { kind: 'tile'; space: number | null; dir: 1 | -1 } | null;
+
+/** Plays rolls back one at a time, so nobody misses a move between updates. */
+function usePlayback(view: View) {
+  const settled = useCallback((v: View): Shown => {
+    const e = v.dice.length ? v.events[v.events.length - 1] : undefined;
+    return { board: v.board, dice: v.dice, last: e ?? null, leg: v.leg };
+  }, []);
+  const [shown, setShown] = useState(() => settled(view));
+  const [hop, setHop] = useState<Hop | null>(null);
+  const [moving, setMoving] = useState(false);
+  const seen = useRef(view.nextEvent);
+  const latest = useRef(view);
+  const running = useRef(false);
+  const live = useRef(true);
+  latest.current = view;
+
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => {
+    if (running.current) return;
+    const nextUp = () => latest.current.events.find((e) => e.id >= seen.current);
+    if (!nextUp()) { setShown(settled(view)); return; }
+    running.current = true; setMoving(true);
+    const animate = (ms: number, frame: (t: number) => void) => new Promise<void>((ok) => {
+      const t0 = performance.now();
+      const f = (now: number) => {
+        const t = Math.min(1, (now - t0) / ms);
+        if (!live.current) return ok();
+        frame(t); if (t < 1) requestAnimationFrame(f); else ok();
+      };
+      requestAnimationFrame(f);
+    });
+    void (async () => {
+      for (let e = nextUp(); e && live.current; e = nextUp()) {
+        const ev = e;
+        seen.current = ev.id + 1;
+        const behind = latest.current.events.filter((q) => q.id > ev.id).length;
+        const quick = behind > 1 || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        play('roll');
+        if (!quick) {
+          const crowd = new Set(ev.group);
+          setShown((s) => ({ ...s, dice: ev.dice, last: ev, board: s.board.map((st) => st.filter((c) => !crowd.has(c))) }));
+          const back = isSleeper(ev.camel);
+          const end = back && ev.to > ev.from ? ev.to - SPACES : ev.to;
+          const hops = Math.max(1, Math.abs(end - ev.from));
+          let step = -1;
+          await animate(260 * hops + 150, (t) => {
+            const at = t * hops;
+            if (Math.floor(at) !== step) { step = Math.floor(at); play('step'); }
+            const pos = ev.from + (end - ev.from) * t;
+            setHop({ group: ev.group, pos, lift: Math.abs(Math.sin(at * Math.PI)) * 7 });
+          });
+        }
+        setHop(null);
+        setShown((s) => ({ ...s, board: ev.board, dice: ev.dice, last: ev }));
+        if (ev.hit) play('coin');
+        await new Promise((ok) => setTimeout(ok, quick ? 80 : ev.dice.length >= DICE_PER_LEG ? 1100 : 250));
+      }
+      running.current = false;
+      if (live.current) { setShown(settled(latest.current)); setMoving(false); }
+    })();
+  }, [view, settled]);
+  return { shown, hop, moving };
+}
+
+function DieFace({ d, fresh }: { d?: Rolled; fresh: boolean }) {
+  if (!d) return <span className="die" aria-label="Not rolled yet" />;
+  return (
+    <span className={`die ${d.camel} ${fresh ? 'fresh' : ''}`} role="img" aria-label={`${camelName(d.camel)} ${d.n}`}>
+      {Array.from({ length: 9 }, (_, i) => <i key={i} className={PIPS[d.n].includes(i) ? 'pip' : ''} />)}
+    </span>
+  );
+}
+
+export function Race({ view, room, onOver }: { view: View; room: Room; onOver: () => void }) {
+  const { shown, hop, moving } = usePlayback(view);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [sheets, setSheets] = useState<Sheets | null>(null);
+  const [hh, setHh] = useState(100);
+  const [plan, setPlan] = useState<Plan>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [panel, setPanel] = useState<'log' | 'menu' | 'rules' | null>(null);
+  const [sound, setSoundState] = useState(true);
+  const [clock, setClock] = useState(0);
+
+  const players = view.players, count = players.length;
+  const turn = players[view.turn];
+  const mine = view.phase === 'play' && turn.id === view.you && !moving;
+  const free = mine && !room.busy;
+  const tag = (id: string) => (id === view.you ? 'YOU' : players.find((p) => p.id === id)?.tag ?? '?');
+  const twoRows = count > 4;
+
+  useEffect(() => { void loadSheets().then(setSheets); setSoundState(soundOn()); }, []);
+  useEffect(() => {
+    const fit = () => {
+      const rows = Number(getComputedStyle(document.documentElement).getPropertyValue('--rows')) || 400;
+      const rest = 18 + (twoRows ? 30 : 16) + 100;
+      setHh(Math.round(Math.max(72, Math.min(116, (rows - rest - 40) / 2))));
+    };
+    fit();
+    addEventListener('fit', fit);
+    return () => removeEventListener('fit', fit);
+  }, [twoRows]);
+  useEffect(() => { const t = setInterval(() => setClock(Date.now()), 500); setClock(Date.now()); return () => clearInterval(t); }, []);
+  useEffect(() => { if (!mine) setPlan(null); else { play('turn'); navigator.vibrate?.(40); } }, [mine]);
+
+  const geo = useMemo(() => geometry(hh), [hh]);
+  const base = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas'); c.width = W; c.height = geo.height;
+    const ctx = c.getContext('2d'); if (ctx) drawTrack(ctx, geo);
+    return c;
+  }, [geo]);
+  const placing = plan?.kind === 'tile';
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx || !base || !sheets) return;
+    ctx.clearRect(0, 0, W, geo.height); ctx.drawImage(base, 0, 0);
+    ctx.globalAlpha = placing ? 0.4 : 1;
+    drawCamels(ctx, sheets, geo, shown.board, hop);
+    ctx.globalAlpha = 1;
+  }, [base, geo, sheets, shown, hop, placing]);
+
+  if ((view.phase === 'summary' || view.phase === 'over') && !moving && !hop)
+    return <LegSummary view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
+
+  const send: typeof room.send = async (a) => { await room.send(a); setPlan(null); setZoom(null); };
+  const spaces = placing ? tileSpaces(view.board, view.tiles, view.you) : [];
+  const elapsed = clock + room.skew - view.turnAt;
+  const left = view.timer && !turn.bot ? Math.max(0, Math.ceil(view.timer - elapsed / 1000)) : null;
+  const until = (players.findIndex((p) => p.id === view.you) - view.turn + count) % count || count;
+  const yours = view.tickets.filter((t) => t.owner === view.you);
+  const spot = (space: number) => { const [x, y] = geo.centre(space); return { left: `calc(var(--u) * ${x})`, top: `calc(var(--u) * ${y})` }; };
+  const stackAt = (s: number) => shown.board[s] ?? [];
+  const zoomed = zoom !== null ? stackAt(zoom) : [];
+  const logBtn = <button type="button" className="chip log" onClick={() => setPanel('log')}>Log</button>;
+
+  let centre;
+  if (zoomed.length) centre = (
+    <button type="button" className="zoom" onClick={() => setZoom(null)}>
+      <b className="gold">{zoom === FINISH ? 'Finish' : `Space ${zoom}`}</b><span>{camelName(zoomed[zoomed.length - 1])} on top</span>
+      <StackPicture stack={zoomed} scale={Math.min(1.8, (2 * hh - 96) / (28 + (zoomed.length - 1) * 11))} />
+      <span className="lilac">{zoomed.some(isSleeper) ? '← Sleepwalker' : 'Tap to close'}</span>
+    </button>
+  );
+  else if (plan?.kind === 'tile') centre = <>
+    <span className="gold">{plan.space ? `Space ${plan.space}` : 'Pick a space'}</span>
+    <span>+1 coin if hit</span>
+    <div className="row">
+      <Btn tone={plan.dir === 1 ? 'teal' : 'dark'} aria-pressed={plan.dir === 1} sub="Ahead" onClick={() => setPlan({ ...plan, dir: 1 })}>+1</Btn>
+      <Btn tone={plan.dir === -1 ? 'red' : 'dark'} aria-pressed={plan.dir === -1} sub="Back" onClick={() => setPlan({ ...plan, dir: -1 })}>-1</Btn>
+    </div>
+    <Btn disabled={!free || !plan.space} onClick={() => plan.space && send({ type: 'tile', space: plan.space, dir: plan.dir })}>Place</Btn>
+    <Btn tone="dark" onClick={() => setPlan(null)}>Cancel</Btn>
+  </>;
+  else if (plan) centre = <>
+    <span className="gold">{plan.kind === 'leg' ? 'Leg bet' : `Secret ${plan.pile}`}</span>
+    {plan.camel ? <Portrait c={plan.camel} /> : <span>Pick a camel</span>}
+    <Btn disabled={!free || !plan.camel} onClick={() => plan.camel && send(plan.kind === 'leg' ? { type: 'leg', camel: plan.camel } : { type: 'race', pile: plan.pile, camel: plan.camel })}>
+      {plan.camel ? `Bet ${camelName(plan.camel)}` : 'Bet'}</Btn>
+    <Btn tone="dark" onClick={() => setPlan(null)}>Back</Btn>
+  </>;
+  else centre = <>
+    <span>{shown.last ? `${tag(shown.last.player)} rolled` : 'New leg'}</span>
+    <span className="gold">{shown.last ? `${camelName(shown.last.camel)} ${shown.last.n}` : 'No dice yet'}</span>
+    <div className="dice">{Array.from({ length: DICE_PER_LEG }, (_, i) => <DieFace key={i} d={shown.dice[i]} fresh={i === shown.dice.length - 1} />)}</div>
+    {mine ? <>
+      <Btn className="roll" disabled={!free} sub={left !== null && left <= 10 ? `${left}s left` : '+1 coin'} onClick={() => send({ type: 'roll' })}>Roll</Btn>
+      <Btn tone="cream" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
+    </> : <div className="waiting" aria-live="polite">
+      {moving ? null : <><b>{turn.tag}&apos;s turn</b>
+        <span className="gold">{until === 1 ? 'You are next' : `You play in ${until}`}</span>
+        {left !== null && <span className="lilac">{left}s</span>}
+        {!turn.bot && !view.timer && elapsed > NUDGE_MS && <Btn tone="dark" onClick={() => room.send({ type: 'nudge' })}>Roll for them</Btn>}</>}
+    </div>}
+  </>;
+
+  return (
+    <div className="race">
+      <header><h1>Leg {shown.leg}</h1>{count === 5 && logBtn}
+        <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
+      <div className="chips" style={{ gridTemplateColumns: `repeat(${twoRows ? 5 : count + 1}, 1fr)` }}>
+        {players.map((p, i) => (
+          <div key={p.id} className={`chip ${i === view.turn ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`} title={p.name}><span>{tag(p.id)}</span><b>{p.coins}</b></div>
+        ))}
+        {count !== 5 && logBtn}
+      </div>
+
+      <div className="track" style={{ height: `calc(var(--u) * ${geo.height})` }}>
+        <canvas ref={canvas} width={W} height={geo.height} className="pix" />
+        {Array.from({ length: SPACES }, (_, i) => {
+          const [x, y, a, b] = geo.centre(i + 1);
+          return <span key={i} className="no" style={{ left: `calc(var(--u) * ${x - b * 24})`, top: `calc(var(--u) * ${y + a * 23})` }}>{i + 1}</span>;
+        })}
+        {view.tiles.filter((t) => !(placing && t.owner === view.you)).map((t) => (
+          <span key={t.owner} className={`tile ${t.dir > 0 ? 'ahead' : 'backw'}`} style={spot(t.space)}>{t.dir > 0 ? '+1' : '-1'}<br />{tag(t.owner)}</span>
+        ))}
+        <div className="centre">{centre}</div>
+        {placing ? spaces.map((s) => (
+          <button key={s} type="button" aria-label={`Space ${s}`} className={plan.space === s ? `tile pick ${plan.dir > 0 ? 'ahead' : 'backw'}` : 'plus'} style={spot(s)} onClick={() => setPlan({ ...plan, space: s })}>{plan.space === s ? <>{plan.dir > 0 ? '+1' : '-1'}<br />YOU</> : '+'}</button>
+        )) : shown.board.map((st, s) => st.length > 0 && (
+          <button key={s} type="button" className={zoom === s ? 'spot on' : 'spot'} aria-label={`Space ${s}, ${st.length} camels`} style={spot(s)} onClick={() => { setPlan(null); setZoom(zoom === s ? null : s); }} />
+        ))}
+      </div>
+
+      <div className="piles">{(['winner', 'loser'] as Pile[]).map((pile) => (
+        <button key={pile} type="button" className={`pile ${pile} ${plan?.kind === 'race' && plan.pile === pile ? 'on' : ''}`} disabled={!free} aria-label={`Bet on the race ${pile}, ${view.race[pile].length} bets so far`}
+          onClick={() => { setZoom(null); setPlan({ kind: 'race', pile, camel: null }); }}>
+          <span>{pile}</span><span className="backs">{view.race[pile].slice(0, 9).map((b, i) => <i key={i} className={b.owner === view.you ? 'back mine' : 'back'} />)}</span><b>{view.race[pile].length}</b>
+        </button>
+      ))}</div>
+
+      <div className="line legline">{plan?.kind === 'race' ? <span className="gold">Secret bet: {plan.pile}</span> : <><span>Leg bets</span>
+        {yours.length > 0 && <span className="gold yours">Yours{yours.slice(0, 6).map((t, i) => <span key={i} className="bet"><Head c={t.camel} />{t.value}</span>)}</span>}</>}</div>
+      <div className="cards">{RACERS.map((c) => {
+        const racing = plan?.kind === 'race';
+        const value = nextTicket(view.tickets, c);
+        const rest = TICKETS.slice(view.tickets.filter((t) => t.camel === c).length + 1);
+        const off = racing ? view.used.includes(c) : value === null;
+        const on = (plan?.kind === 'race' || plan?.kind === 'leg') && plan.camel === c;
+        return (
+          <button key={c} type="button" className={`card ${on ? 'on' : ''} ${off ? 'off' : ''}`} disabled={!free || off} aria-pressed={on}
+            aria-label={racing ? `${camelName(c)}${off ? ', used' : ''}` : `${camelName(c)}, ${off ? 'no bets left' : `pays ${value}`}`}
+            onClick={() => { setZoom(null); setPlan(plan?.kind === 'race' ? { ...plan, camel: c } : { kind: 'leg', camel: c }); }}>
+            <Portrait c={c} />
+            {racing ? <span className="word">{off ? 'Used' : camelName(c)}</span> : off ? <span className="word">Gone</span> : <><b><Coin />{value}</b><span className="rest">{rest.length ? rest.join(' ') : 'Last'}</span></>}
+          </button>
+        );
+      })}</div>
+
+      {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><ol className="loglist">{[...view.log].reverse().map((l, i) => <li key={view.log.length - i}>{l}</li>)}</ol></Sheet>}
+      {panel === 'rules' && <Sheet title="How to play" close={() => setPanel(null)}><Rules /></Sheet>}
+      {panel === 'menu' && <Sheet title={`Room ${view.code}`} close={() => setPanel(null)}>
+        <Btn tone="cream" onClick={() => setPanel('rules')}>How to play</Btn>
+        <Btn tone="cream" onClick={() => { setSound(!sound); setSoundState(!sound); }}>Sound {sound ? 'on' : 'off'}</Btn>
+        {view.host === view.you && players.filter((p) => !p.bot && p.id !== view.you).map((p) => (
+          <Btn key={p.id} tone="dark" sub="Hand over to a bot" onClick={() => { if (confirm(`Let a bot play for ${p.name}? They cannot rejoin this race.`)) void room.send({ type: 'remove', id: p.id }); }}>{p.name}</Btn>
+        ))}
+        <Btn tone="red" onClick={() => { if (confirm('Leave the race? A bot will take your place.')) void room.send({ type: 'leave' }); }}>Leave race</Btn>
+      </Sheet>}
+    </div>
+  );
+}
