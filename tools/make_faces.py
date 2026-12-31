@@ -38,3 +38,11 @@ def draw(file, name, a, b, d, art):
 
 for i, f in enumerate(FACES): draw(f'face-{i}.png', *f)
 for i, r in enumerate(ROBOTS): draw(f'bot-{i}.png', *r)
+
+crown = "y...y...y yy.yyy.yy yyyyyyyyy yryyryyry yyyyyyyyy".split()
+im = Image.new('RGBA', (11, 7))
+on = {(x + 1, y + 1): hx(BASE[c]) for y, r in enumerate(crown) for x, c in enumerate(r) if c != '.'}
+for x, y in on:
+    for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)): im.putpixel(q, hx(BASE['k']))
+for q, c in on.items(): im.putpixel(q, c)
+im.save(OUT / 'crown.png')

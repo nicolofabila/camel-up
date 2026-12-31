@@ -11,7 +11,8 @@ import { trackHalf } from './fit';
 import { LogList, What } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
 import { arrange, DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
-import { LegSummary } from './Results';
+import { payOut } from './coins';
+import { LegSummary } from './LegSummary';
 import { play, setSound, soundOn } from './sound';
 
 type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number>; log: View['log'] };
@@ -90,43 +91,6 @@ function usePlayback(view: View) {
 function pileCards(bets: View['race'][Pile]) {
   let room = 9 - bets.filter((b) => b.camel).length;
   return bets.filter((b) => b.camel || room-- > 0);
-}
-
-/** Sends coins from the middle of the track to whoever earned them, and marks what anyone lost. */
-function payOut(before: Record<string, number>, after: Record<string, number>, from: Element | null) {
-  if (!from || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const a = from.getBoundingClientRect();
-  let paid = false;
-  for (const id of Object.keys(after)) {
-    const n = after[id] - (before[id] ?? after[id]);
-    const chip = n && document.querySelector<HTMLElement>(`.chip[data-id="${id}"]`);
-    if (!chip) continue;
-    const b = chip.getBoundingClientRect();
-    const say = () => {
-      const s = document.createElement('span');
-      s.className = `gain ${n > 0 ? '' : 'loss'}`; s.textContent = n > 0 ? `+${n}` : String(n);
-      s.style.left = `${b.right}px`; s.style.top = `${b.bottom}px`;
-      document.body.append(s); setTimeout(() => s.remove(), 1000);
-    };
-    if (n < 0) { say(); continue; }
-    paid = true;
-    const coins = Math.min(n, 6);
-    for (let i = 0; i < coins; i++) {
-      const c = document.createElement('i');
-      c.className = 'coin flying'; document.body.append(c);
-      const x = a.left + a.width / 2, y = a.top + a.height / 2, X = b.left + b.width / 2, Y = b.top + b.height / 2;
-      const fly = c.animate([
-        { transform: `translate(${x}px, ${y}px)` },
-        { transform: `translate(${(x + X) / 2 + (i % 2 ? 24 : -24)}px, ${(y + Y) / 2}px) scale(1.7)` },
-        { transform: `translate(${X}px, ${Y}px)` },
-      ], { duration: 520, delay: i * 70, easing: 'steps(14)', fill: 'both' });
-      fly.onfinish = () => {
-        c.remove();
-        if (i === coins - 1) { say(); chip.animate([{ filter: 'brightness(1.7)' }, { filter: 'none' }], { duration: 300, easing: 'steps(3)' }); }
-      };
-    }
-  }
-  if (paid) setTimeout(() => play('coin'), 480);
 }
 
 export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode; room: Room; onOver: () => void }) {
