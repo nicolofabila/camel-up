@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DESK, fit, TALL, trackHalf, WIDE } from '../components/fit';
+import { DESK, fit, TALL, STRIP, trackHalf, WIDE } from '../components/fit';
 
 // Browser window sizes in CSS pixels, toolbars showing.
 const SCREENS: [string, number, number, boolean][] = [
@@ -27,4 +27,12 @@ it.each([[1280, 632], [1440, 800], [1920, 960], [2560, 1300]])('computer %dx%d g
 it('a small window, or a touch screen, does not', () => {
   expect(fit(700, 800, true).desk).toBe(false);
   expect(fit(1180, 746, false).desk).toBe(false);
+});
+
+it('a closed foldable uses nearly all of its width, with the top row in the side strip', () => {
+  const f = fit(382, 658, false, 84);
+  expect([f.strip, f.wide]).toEqual([true, false]);
+  expect(STRIP.cols * f.u).toBeGreaterThan(382 * 0.97);
+  for (const two of [true, false]) expect(2 * trackHalf(f.rows, false, two, false, true) + 40 + 126 + (two ? 19 : 0)).toBeLessThanOrEqual(f.rows + 0.01);
+  expect(fit(734, 340, false, 62).strip).toBe(false);   // an ordinary phone on its side also has margins
 });

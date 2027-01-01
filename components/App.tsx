@@ -27,26 +27,42 @@ export default function App() {
 
   useEffect(initSound, []);
   useEffect(() => {
-    // Notches, rounded corners and side controls differ on every edge, so measure all four.
+    // The inside of this box is the room we have: the visible page, less notches, rounded corners and side controls.
     const probe = document.createElement('div');
-    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100vh;height:100dvh;box-sizing:border-box;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) var(--bot) env(safe-area-inset-left)';
     document.body.append(probe);
+    let fitted = '';
     const refit = () => {
+      if (fitted && document.hidden) return;      // phones resize pages oddly on their way to the background
       const c = getComputedStyle(probe), px = (v: string) => parseFloat(v) || 0;
-      const f = fit(innerWidth - px(c.paddingLeft) - px(c.paddingRight), innerHeight - px(c.paddingTop) - px(c.paddingBottom),
-        matchMedia('(hover: hover) and (pointer: fine)').matches);
+      const left = px(c.paddingLeft), right = px(c.paddingRight);
+      const w = probe.offsetWidth - left - right, h = probe.offsetHeight - px(c.paddingTop) - px(c.paddingBottom);
+      if (w < 100 || h < 100) return;
+      const f = fit(w, h, matchMedia('(hover: hover) and (pointer: fine)').matches, Math.max(left, right));
+      const now = [f.u, f.rows, f.wide, f.desk, f.strip, left > right].join();
+      if (now === fitted) return;
+      fitted = now;
       const root = document.documentElement;
       root.style.setProperty('--u', `${f.u}px`);
       root.style.setProperty('--big', `${f.u * 1.25}px`);   // the bets are drawn larger on a computer
       root.style.setProperty('--rows', String(f.rows));
       root.classList.toggle('wide', f.wide);
       root.classList.toggle('desk', f.desk);
+      root.classList.toggle('strip', f.strip);
+      root.classList.toggle('lefty', f.strip && left > right);
       dispatchEvent(new Event('fit'));
     };
     refit();
-    addEventListener('resize', refit);
-    addEventListener('orientationchange', refit);
-    return () => { removeEventListener('resize', refit); removeEventListener('orientationchange', refit); probe.remove(); };
+    const watch = new ResizeObserver(refit);      // also notices margins that change without the window resizing
+    watch.observe(probe); watch.observe(probe, { box: 'border-box' });
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const back = () => {                          // sizes can settle a moment after coming back from another app
+      timers.forEach(clearTimeout);
+      if (!document.hidden) { scrollTo(0, 0); timers = [0, 150, 500, 1200].map((ms) => setTimeout(refit, ms)); }
+    };
+    const on: [EventTarget, string][] = [[window, 'resize'], [window, 'orientationchange'], [window, 'pageshow'], [window, 'focus'], [document, 'visibilitychange']];
+    on.forEach(([t, e]) => t.addEventListener(e, back));
+    return () => { watch.disconnect(); timers.forEach(clearTimeout); on.forEach(([t, e]) => t.removeEventListener(e, back)); probe.remove(); };
   }, []);
   useEffect(() => {
     if (!error) return;
