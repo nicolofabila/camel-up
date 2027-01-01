@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { camelName, partnerOf, ranking, type View } from '@/lib/engine';
 import { BetCard, Btn, Coin, Face, Portrait, signed } from './bits';
 import { flyCoins } from './coins';
-import { play } from './sound';
+import { celebrate, hush, play } from './sound';
 
 /** 0 lined up, 1 running, 2 photo flash, 3 on the blocks, 4 paying out. */
 const STAGES = [80, 1300, 450, 1100];
@@ -19,12 +19,13 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
   const me = view.players.find((p) => p.id === view.you);
   const mine = rows.find((r) => r.id === view.you);
   const name = (id: string) => (id === view.you ? 'You' : view.players.find((p) => p.id === id)?.name ?? '?');
-  const skip = () => { setStep(last); setPaid(rows.length); };
+  const skip = () => { if (!done) hush(); setStep(last); setPaid(rows.length); };
+  useEffect(() => { if (view.phase === 'over') celebrate('finish'); return hush; }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) skip(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (step === last) return;
-    if (step === 1) play('gallop'); else if (step === 2) play('snap'); else if (step === 3) play('leg');
+    if (step === 1) play('gallop'); else if (step === 2) play('snap'); else if (step === 3) celebrate('leader');
     const t = setTimeout(() => setStep(step + 1), STAGES[step]);
     return () => clearTimeout(t);
   }, [step, last]);
@@ -44,7 +45,9 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
     if (!done || !mine) return;
     const row = list.current?.querySelector('.me');
     row?.scrollIntoView({ block: 'nearest' });
+    if (mine.total < 0) hush();
     if (mine.total) play(mine.total > 0 ? 'won' : 'lost');
+    if (mine.total >= 5) celebrate('bigwin');
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Places before and after the leg's bets were settled.

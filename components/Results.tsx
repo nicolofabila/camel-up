@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { camelName, type Pile, type View } from '@/lib/engine';
 import { Btn, Coin, Face, Portrait, signed } from './bits';
 import { flyCoins } from './coins';
-import { play } from './sound';
+import { celebrate, hush, play } from './sound';
 
 /** The finale: the winner under the finish gate, last place in the rain, and the players watching as each race bet flips. */
 export function Results({ view, again, leave, chat }: { view: View; chat: ReactNode; again: () => void; leave: () => void }) {
@@ -18,6 +18,8 @@ export function Results({ view, again, leave, chat }: { view: View; chat: ReactN
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setOpen(all.length); return; }
     play('gate');
+    const t = setTimeout(() => celebrate('crowned'), 1000);     // as the winner lands on the block
+    return () => { clearTimeout(t); hush(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (settled) return;
@@ -25,12 +27,13 @@ export function Results({ view, again, leave, chat }: { view: View; chat: ReactN
       const b = all[open], prize = b && list.current?.querySelector<HTMLElement>('.next > :last-child');
       if (b && prize && scene.current && b.won > 0) flyCoins(scene.current, prize, b.won);
       if (b) play(b.won > 0 ? 'coin' : 'step');
+      if (b && b.won > 0) celebrate('hit');
       setOpen(open + 1);
     }, open < 0 ? 1700 : Math.max(500, 950 - all.length * 25));
     return () => clearTimeout(t);
   }, [open, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (settled) { if (sum) play(sum > 0 ? 'won' : 'lost'); return; }
+    if (settled) { if (sum < 0) hush(); if (sum) play(sum > 0 ? 'won' : 'lost'); if (sum >= 5) celebrate('bigwin'); return; }
     list.current?.querySelector('.next')?.scrollIntoView({ block: 'nearest' });
   }, [open, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = (id: string) => (id === view.you ? 'YOU' : view.players.find((p) => p.id === id)?.name ?? '?');
@@ -72,7 +75,7 @@ export function Results({ view, again, leave, chat }: { view: View; chat: ReactN
           )),
         ])}
       </ul>
-      <Btn tone={settled ? 'gold' : 'dark'} onClick={() => (settled ? setDone(true) : setOpen(all.length))}>{settled ? 'Final ranking' : 'Skip'}</Btn>
+      <Btn tone={settled ? 'gold' : 'dark'} onClick={() => { hush(); if (settled) setDone(true); else setOpen(all.length); }}>{settled ? 'Final ranking' : 'Skip'}</Btn>
     </div>
   );
 }
@@ -82,19 +85,23 @@ function Ranking({ view, again, leave, chat, name }: { view: View; again: () => 
   const ranked = [...view.players].sort((a, b) => b.coins - a.coins);
   const total = ranked.length;
   const [out, setOut] = useState(0);
+  const win = () => celebrate(view.players.find((p) => p.id === view.you)?.coins === ranked[0].coins ? 'victory' : 'champion');
   const next = total - 1 - out;             // index in `ranked` of whoever is revealed next
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setOut(99); play('champion'); }
-  }, []);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setOut(99); win(); }
+    return hush;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (next < 0) return;
     if (next === 0) play('drum');
     const t = setTimeout(() => {
       setOut((n) => n + 1);
-      play(next === 0 ? 'champion' : next === 1 ? 'second' : next === 2 ? 'third' : 'step');
+      if (next === 0) { win(); return; }
+      play(next === 1 ? 'second' : next === 2 ? 'third' : 'step');
+      if (next < 3) celebrate('place');
     }, next === 0 ? 1500 : next < 3 ? 1000 : 450);
     return () => clearTimeout(t);
-  }, [next]);
+  }, [next]); // eslint-disable-line react-hooks/exhaustive-deps
   const isOut = (i: number) => i > next;
   const finished = next < 0;
   const place = (coins: number) => 1 + ranked.filter((p) => p.coins > coins).length;
@@ -111,7 +118,7 @@ function Ranking({ view, again, leave, chat, name }: { view: View; again: () => 
         <li key={p.id} className={`rowcard ${p.id === view.you ? 'me' : ''} ${isOut(i + 3) ? 'slide' : 'unseen'}`}><i>{place(p.coins)}</i><Face p={p} /><span className="who wide">{name(p.id)}</span><span className="num"><Coin />{p.coins}</span></li>
       ))}</ul>
       {finished ? <><Btn onClick={again}>Play again</Btn><Btn tone="dark" onClick={leave}>Leave room</Btn></>
-        : <Btn tone="dark" onClick={() => { setOut(total); play('champion'); }}>Skip</Btn>}
+        : <Btn tone="dark" onClick={() => { hush(); setOut(total); win(); }}>Skip</Btn>}
     </div>
   );
 }
