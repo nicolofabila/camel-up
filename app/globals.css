@@ -253,3 +253,14 @@ body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); } body
 .finale .rowcard.wrong { background: var(--slablo); color: var(--lilac); } .finale .wrong .portrait { filter: saturate(.6) brightness(.7); } .finale .wrong .down { color: #ff8090; } .finale .rowcard.own { border-color: var(--gold); } .finale .rowcard.next { background: #684078; } .next .back { animation: cheer .3s steps(2) infinite; }
 .finale .up, .finale .down { animation-delay: 0s; } .turned { animation: flip .35s steps(6); }
 @media (prefers-reduced-motion: reduce) { .finale *, .finale *::before { animation: none !important; } }
+
+/* reactions */
+.corner.left { right: auto; left: calc(var(--u) * 9); }
+.smile i { width: calc(var(--u) * 12); height: calc(var(--u) * 12); background: url(/sprites/emote-laugh.png) 0 0 / 100% 100%; image-rendering: pixelated; } .smile::after { display: none; }
+.veil { position: absolute; inset: 0; z-index: 13; background: #0000; }
+.tray { position: absolute; z-index: 14; left: 50%; top: calc(calc(var(--u) * 24) + env(safe-area-inset-top)); transform: translateX(-50%); padding: calc(var(--u) * 3); background: var(--slab); border: calc(var(--u) * 1) solid var(--gold); box-shadow: 0 0 0 calc(var(--u) * 1) var(--ink); } .wide .tray { left: auto; right: calc(var(--u) * 9); transform: none; }
+.emotes { display: flex; gap: calc(var(--u) * 2); justify-content: space-between; } .emotes button { width: calc(var(--u) * 26); height: calc(var(--u) * 26); display: grid; place-items: center; background: var(--slablo); border: calc(var(--u) * 1) solid var(--ink); } .emotes button:active { transform: translateY(calc(var(--u) * 1)); } .emotes button:disabled { opacity: .5; }
+.emotes i { width: calc(var(--u) * 20); height: calc(var(--u) * 20); background: 0 0 / 100% 100%; image-rendering: pixelated; }
+.side .emotes button { flex: 1; height: calc(var(--u) * 18); } .side .emotes i { width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
+.burst { position: fixed; left: 0; top: 0; z-index: 25; pointer-events: none; display: flex; align-items: center; gap: calc(var(--u) * 1); padding: calc(var(--u) * 2); background: var(--cream); border: calc(var(--u) * 1) solid var(--ink); } .burst img { width: calc(var(--u) * 11); height: calc(var(--u) * 11); image-rendering: pixelated; } .burst img:last-child { width: calc(var(--u) * 20); height: calc(var(--u) * 20); }
+@media (hover: hover) { .emotes button:hover:not(:disabled) { filter: brightness(1.25); } }

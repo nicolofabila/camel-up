@@ -5,8 +5,10 @@ import { ChatPop, ChatSheet, useChat } from './Chat';
 import { Home, Lobby } from './Start';
 import { Race } from './Race';
 import { Results } from './Results';
+import { ReactTray, useReactions } from './Reactions';
 import { fit } from './fit';
 import { initSound } from './sound';
+import { useAwake } from './useAwake';
 import { useRoom } from './useRoom';
 
 export default function App() {
@@ -17,7 +19,11 @@ export default function App() {
   const [raceShown, setRaceShown] = useState(false);
 
   const chat = useChat(view);
-  const corner = <div className="corner">{chat.button}</div>;
+  const [picking, setPicking] = useState(false);
+  const smile = <button type="button" className="chatbtn smile" aria-label="React" aria-expanded={picking} onClick={() => setPicking(true)}><i /></button>;
+  const corner = <><div className="corner left">{smile}</div><div className="corner">{chat.button}</div></>;
+  useReactions(view);
+  useAwake(view?.phase === 'play' || view?.phase === 'summary');
 
   useEffect(initSound, []);
   useEffect(() => {
@@ -55,12 +61,13 @@ export default function App() {
   else if (!view) screen = <Home room={room} />;
   else if (finished && raceShown) screen = <Results chat={corner} view={finished} again={() => { setFinished(null); if (view.phase === 'over') void room.send({ type: 'again' }); }} leave={() => { setFinished(null); void room.send({ type: 'leave' }); }} />;
   else if (view.phase === 'lobby') screen = <Lobby chat={corner} view={view} room={room} />;
-  else screen = <Race key={view.code} chat={chat.button} view={view} room={room} onOver={() => setRaceShown(true)} />;
+  else screen = <Race key={view.code} corner={corner} chat={<>{smile}{chat.button}</>} view={view} room={room} onOver={() => setRaceShown(true)} />;
 
   return (
     <main className="screen">
       {screen}
       {view && chat.pop && <ChatPop line={chat.pop} open={() => chat.setOpen(true)} />}
+      {view && picking && <ReactTray send={room.react} close={() => setPicking(false)} />}
       {view && chat.open && <ChatSheet view={view} send={room.chat} close={() => chat.setOpen(false)} />}
       {(error || (view && room.offline)) && <div className="toast" role="alert">{error || 'Reconnecting'}</div>}
     </main>

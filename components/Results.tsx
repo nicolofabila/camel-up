@@ -41,7 +41,7 @@ export function Results({ view, again, leave, chat }: { view: View; chat: ReactN
   const hits = all.filter((b) => b.won > 0).length;
   return (
     <div className="results finale">
-      <div className="corner">{chat}</div>
+      {chat}
       <h1 className="gold bang" aria-live="polite">{camelName(f.winner)} wins!</h1>
       <div className="gala" ref={scene} role="img" aria-label={`${camelName(f.winner)} wins the race, ${camelName(f.loser)} is last`}>
         <i className="rays" />
@@ -53,7 +53,7 @@ export function Results({ view, again, leave, chat }: { view: View; chat: ReactN
         <div className="crowd">{view.players.map((p, i) => {
           // Each bet gets a reaction; at the end everyone who came out ahead cheers.
           const mood = settled ? (net(p.id) > 0 ? 'joy' : '') : flipped?.owner === p.id ? (flipped.won > 0 ? 'joy' : 'sulk') : '';
-          return <span key={mood ? `${p.id}${open}` : p.id} className={`fan ${mood}`} style={{ animationDelay: mood ? '0s' : `${(i * 0.17) % 0.7}s` }}><Face p={p} /></span>;
+          return <span key={mood ? `${p.id}${open}` : p.id} data-id={p.id} className={`fan ${mood}`} style={{ animationDelay: mood ? '0s' : `${(i * 0.17) % 0.7}s` }}><Face p={p} /></span>;
         })}</div>
       </div>
       <div className="verdict" aria-live="polite">

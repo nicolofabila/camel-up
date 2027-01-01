@@ -91,6 +91,24 @@ describe('turns and bets', () => {
   });
 });
 
+describe('reactions', () => {
+  it('passes on known reactions, one at a time, and keeps the last twenty', () => {
+    const s = room(3);
+    g.act(s, 'p2', { type: 'react', emote: 'laugh' }, 1000, seeded(1));
+    expect(s.reacts[0]).toMatchObject({ id: 1, who: 'p2', emote: 'laugh' });
+    expect(() => g.act(s, 'p2', { type: 'react', emote: 'groan' }, 1200, seeded(1))).toThrow('One reaction');
+    expect(() => g.act(s, 'p1', { type: 'react', emote: 'toString' as never }, 1200, seeded(1))).toThrow('Unknown');
+    for (let i = 0; i < 30; i++) g.act(s, 'p1', { type: 'react', emote: 'cry' }, 2000 + i * 1000, seeded(1));
+    expect([s.reacts.length, s.reacts.at(-1)!.id]).toEqual([20, 31]);
+  });
+  it('works in a room opened before reactions existed', () => {
+    const s = room(2);
+    delete (s as Partial<g.State>).reacts;
+    g.act(s, 'p0', { type: 'react', emote: 'love' }, 0, seeded(1));
+    expect(s.reacts.length).toBe(1);
+  });
+});
+
 describe('chat', () => {
   it('works in any phase, tidies text, slows spam and never touches the turn', () => {
     const s = room(3);

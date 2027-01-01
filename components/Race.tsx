@@ -11,6 +11,7 @@ import { trackHalf } from './fit';
 import { LogList, What } from './LogList';
 import { DiceShow, DieFace, SHOW_MS } from './DiceShow';
 import { arrange, DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type Hop, type Sheets } from './pixels';
+import { Emotes } from './Reactions';
 import { payOut } from './coins';
 import { LegSummary } from './LegSummary';
 import { play, setSound, soundOn } from './sound';
@@ -93,7 +94,7 @@ function pileCards(bets: View['race'][Pile]) {
   return bets.filter((b) => b.camel || room-- > 0);
 }
 
-export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode; room: Room; onOver: () => void }) {
+export function Race({ view, room, onOver, chat, corner }: { view: View; chat: ReactNode; corner: ReactNode; room: Room; onOver: () => void }) {
   const { shown, hop, moving, rolling } = usePlayback(view);
   const [thrown, setThrown] = useState(false);       // my tap, before the server answers
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -193,7 +194,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
   }, [base, geo, sheets, shown, hop, placing, view.tiles]);
 
   if ((view.phase === 'summary' || view.phase === 'over') && !moving && !hop)
-    return <LegSummary chat={chat} view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
+    return <LegSummary chat={corner} view={view} busy={room.busy} ready={() => room.send({ type: 'ready' })} onOver={onOver} />;
 
   const send: typeof room.send = async (a) => { await room.send(a); setPlan(null); setZoom(null); };
   const spaces = placing ? tileSpaces(view.board, view.tiles, view.you) : [];
@@ -367,6 +368,7 @@ export function Race({ view, room, onOver, chat }: { view: View; chat: ReactNode
         <h2>Log</h2>
         <div className="scroll"><LogList log={shown.log} view={view} /></div>
         <h2>Chat</h2>
+        <Emotes send={room.react} />
         <div className="chat"><ChatBox view={view} send={room.chat} /></div>
       </aside>}
 

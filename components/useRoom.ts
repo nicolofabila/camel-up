@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Action, View } from '@/lib/engine';
+import type { Action, Emote, View } from '@/lib/engine';
 
 type Seat = { code: string; token: string };
 const KEY = 'seat';
@@ -92,8 +92,16 @@ export function useRoom() {
     return r.ok;
   }, [accept]);
 
+  /** A reaction is a passing thing: if it does not arrive, say nothing. */
+  const react = useCallback(async (emote: Emote) => {
+    const s = seat.current;
+    if (!s) return;
+    const r = await call(`/api/rooms/${s.code}`, s, { type: 'react', emote });
+    if (seat.current === s && r.ok) accept(r.data.view);
+  }, [accept]);
+
   return {
-    chat, view, error, setError, offline, busy, ready, skew, send,
+    react, chat, view, error, setError, offline, busy, ready, skew, send,
     create: (name: string) => enter('/api/rooms', { name }),
     join: (code: string, name: string) => enter(`/api/rooms/${encodeURIComponent(code)}`, { type: 'join', name }),
   };
