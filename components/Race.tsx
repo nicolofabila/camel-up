@@ -267,7 +267,7 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
       <Btn className="roll" data-key="r" disabled={!free} sub="+1 coin" onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <div className="row duo">
         <Btn tone="cream" data-key="t" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
-        {teammate ? <Btn tone="teal" className="ally" data-key="p" title={`Partner: ${teammate.name}`} aria-label={`Your partner is ${teammate.name}. See their bets`} onClick={() => setLooking(teammate.id)}><Face p={teammate} /></Btn>
+        {teammate ? <span className="ally" role="img" aria-label={`Your partner is ${teammate.name}`}><Face p={teammate} /></span>
           : count >= TEAM_MIN && <Btn tone="cream" data-key="p" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
       </div>
     </> : <div className="waiting" aria-live="polite">
