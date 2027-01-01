@@ -267,7 +267,7 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
       <Btn className="roll" data-key="r" disabled={!free} sub="+1 coin" onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <div className="row duo">
         <Btn tone="cream" data-key="t" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
-        {teammate ? <span className="ally" role="img" aria-label={`Your partner is ${teammate.name}`}><Face p={teammate} /></span>
+        {teammate ? <button type="button" className="ally" data-key="p" aria-label={`Your partner is ${teammate.name}. See their bets`} onClick={() => setLooking(teammate.id)}><Face p={teammate} /></button>
           : count >= TEAM_MIN && <Btn tone="cream" data-key="p" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
       </div>
     </> : <div className="waiting" aria-live="polite">
@@ -283,21 +283,21 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
       <div className="top" style={desk ? undefined : { height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
-        <div className="chips" style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 80)))` : `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
+        <div className={`chips ${twoRows && !desk ? 'two' : ''}`} style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 80)))` : `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
           {players.map((p) => {
             const mate = partnerOf(view.teams, p.id);
             const bets = view.tickets.filter((t) => t.owner === p.id);
             const secret = (pile: Pile) => view.race[pile].filter((b) => b.owner === p.id).length;
             return (
               <button type="button" key={p.id} data-id={p.id}
-                aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
+                aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins.${mate === view.you ? ' Your partner.' : ''} ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
                 disabled={teaming && !mates.includes(p.id)} aria-pressed={teaming ? partner === p.id : undefined}
                 onClick={() => (teaming ? setPlan({ kind: 'team', id: p.id }) : setLooking(p.id))}
                 className={`chip ${teaming ? (partner === p.id ? 'chosen' : mates.includes(p.id) ? 'open' : 'dim') : p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}>
                 <span className="id"><Face p={p} /><span className="called">{desk && count < 7 && p.id !== view.you ? p.name : tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></span>
                 {teaming && <span className="tags">{bets.map((t, i) => <i key={i} className={`tag ${t.camel}`}>{t.value}</i>)}{!bets.length && <em>No bets</em>}</span>}
                 {teaming && secret('winner') + secret('loser') > 0 && <span className="tags">{(['winner', 'loser'] as Pile[]).map((pile) => secret(pile) > 0 && <i key={pile} className={`tag wide ${pile}`}>{pile[0]}{secret(pile)}</i>)}</span>}
-                {mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
+                {mate === view.you ? <em className="buddy">Partner</em> : mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
               </button>
             );
           })}

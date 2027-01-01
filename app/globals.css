@@ -266,4 +266,7 @@ body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); } body
 @media (hover: hover) { .emotes button:hover:not(:disabled) { filter: brightness(1.25); } }
 
 /* once you have teamed up, your partner takes the Team button's place */
-.ally { flex: 1 1 0; width: 100%; display: grid; place-items: center; cursor: default; pointer-events: none; } .ally .face { width: calc(var(--u) * 18); height: calc(var(--u) * 18); }
+.ally { flex: 1 1 0; width: 100%; display: grid; place-items: center; } .ally .face { width: calc(var(--u) * 18); height: calc(var(--u) * 18); }
+/* and a label hangs under their box; two rows of players leave a gap for it */
+.chips.two { row-gap: calc(var(--u) * 4); } .chips.two .chip { min-height: calc(var(--u) * 17); } .top > :not(.expand) > .two > .chip { height: calc(var(--u) * 17); }
+.chip:has(.buddy) { z-index: 2; border-color: var(--teal); } .buddy { position: absolute; left: calc(var(--u) * -1); right: calc(var(--u) * -1); bottom: calc(var(--u) * -6); height: calc(var(--u) * 6); background: var(--teal); color: #fff; font-style: normal; font-size: calc(var(--u) * 6); line-height: calc(var(--u) * 6); text-align: center; letter-spacing: 0; pointer-events: none; }
