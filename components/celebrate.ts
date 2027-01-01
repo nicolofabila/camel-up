@@ -2,6 +2,8 @@
  * Celebration effects, all made from plain noise and simple waves. Each one schedules itself from time `t` into `out`,
  * so the same code runs live in the game and offline when checking how loud it is.
  */
+import { perform, type Song } from './band';
+
 type Fx = (c: BaseAudioContext, out: AudioNode, t: number) => void;
 
 const hiss = new WeakMap<BaseAudioContext, AudioBuffer>();
@@ -11,7 +13,7 @@ function noise(c: BaseAudioContext) {
   if (!b) {
     b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = b.getChannelData(0);
-    for (let i = 0, v = 0; i < d.length; i++) { if (i % 4 === 0) v = Math.random() * 2 - 1; d[i] = v; }
+    for (let i = 0, v = 0; i < d.length; i++) { if (i % 9 === 0) v = Math.random() * 2 - 1; d[i] = v; }
     hiss.set(c, b);
   }
   return b;
@@ -61,26 +63,28 @@ const popper: Fx = (c, out, t) => {
   [0, 0.09, 0.15].forEach((d) => { puff(c, out, t + d, 0.07, 1200, 0.3); note(c, out, t + d, 0.06, 900, 180, 0.05); });
 };
 const sparkle: Fx = (c, out, t) => {
-  [1047, 1319, 1175, 1568, 1397, 1760, 2093].forEach((hz, i) => note(c, out, t + i * 0.055, 0.22, hz, hz, 0.022, 'triangle'));
+  [1175, 1480, 1319, 1760, 1480, 1976, 2349].forEach((hz, i) => note(c, out, t + i * 0.055, 0.22, hz, hz, 0.022, 'triangle'));
 };
-/** Full chords under the winner's tune. */
-const chords: Fx = (c, out, t) => {
-  for (const [at, d, ...hz] of [[0, 0.26, 220, 277, 330], [0.27, 0.3, 196, 294, 370], [0.59, 0.2, 247, 330, 415], [0.8, 1.1, 277, 349, 415, 554]])
-    for (const f of hz) note(c, out, t + at, d, f, f, 0.03);
-  puff(c, out, t + 0.8, 0.9, 5200, 0.1, 'highpass');                // cymbal
+/** The band, playing these songs in a row. */
+const music = (songs: Song[], loud = 1): Fx => (c, out, t) => {
+  perform(c, out, t, songs, (_c, o, at, kind) => {
+    if (kind === 'kick') { note(c, o, at, 0.1, 150, 45, 0.16 * loud, 'triangle'); puff(c, o, at, 0.03, 300, 0.1 * loud, 'lowpass'); }
+    else if (kind === 'snare') puff(c, o, at, 0.11, 1900, 0.16 * loud, 'bandpass', 0.7);
+    else puff(c, o, at, 0.03, 7000, 0.07 * loud, 'highpass');
+  }, loud);
 };
 /** Starts each effect some seconds after the last argument's time. */
 const mix = (...parts: [number, Fx][]): Fx => (c, out, t) => parts.forEach(([at, fx]) => fx(c, out, t + at));
 
 export const PARTY = {
-  finish: mix([0, popper], [0.1, crowd(0.9, 1.9)], [0.35, claps(5, 1.5)]),                       // a camel crosses the line
-  leader: mix([0, popper], [0.05, crowd(0.5, 1.1)]),                                             // leg winner hops on the block
-  bigwin: mix([0.1, sparkle], [0.2, crowd(0.5, 1.1)], [0.25, claps(4, 1)]),                      // you won five or more
+  finish: mix([0, popper], [0.1, crowd(0.5, 1.7)], [0.35, claps(3, 1.2)]),                       // a camel crosses the line
+  leader: mix([0, popper], [0, music(['flourish'])], [3.16, music(['groove', 'button'], 0.5)]),  // leg won, then the coins are counted
+  bigwin: mix([0.1, sparkle], [0.5, sparkle], [0.25, claps(3, 0.8)]),                            // you won five or more
   hit: claps(3, 0.45),                                                                          // a race bet came true
-  crowned: mix([0, crowd(0.9, 2.2)], [0.25, sparkle], [0.3, rocket], [0.9, rocket], [1.6, rocket], [0.5, claps(6, 1.9)]), // the finale
+  crowned: mix([0, music(['arrival'])], [0, crowd(0.4, 2)], [0.25, sparkle], [0.3, rocket], [1, rocket], [1.7, rocket], [4.74, music(['groove', 'button'], 0.5)]), // the finale
   place: claps(5, 0.8),                                                                         // third and second place
-  champion: mix([0, chords], [0.75, popper], [0.8, crowd(1, 2.6)], [1, sparkle], [1.1, rocket], [1.1, claps(7, 2.6)], [1.8, rocket], [2.5, rocket]),
-  victory: mix([0, chords], [0.75, popper], [0.8, crowd(1.2, 4)], [1, sparkle], [1.1, rocket], [1.1, claps(9, 4)], [1.7, rocket], [2.2, popper], [2.4, rocket], [3, sparkle], [3.1, rocket], [3.7, rocket]), // it was you
+  champion: mix([0, music(['triumph', 'groove', 'button'])], [0, popper], [0.1, crowd(0.45, 2.4)], [1.1, rocket], [2.5, rocket], [4.75, popper], [4.8, sparkle]),
+  victory: mix([0, music(['triumph', 'groove', 'triumph', 'button'])], [0, popper], [0.1, crowd(0.6, 3)], [1.1, rocket], [1.8, rocket], [2.5, rocket], [4.75, popper], [4.8, sparkle], [4.8, claps(6, 3)], [12.6, popper], [12.7, crowd(0.5, 3)], [13.5, rocket], [14.6, rocket], [17.4, popper], [17.4, rocket]), // it was you
 } satisfies Record<string, Fx>;
 export type Party = keyof typeof PARTY;
 

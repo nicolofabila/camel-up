@@ -25,7 +25,7 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
   useEffect(() => { if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) skip(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (step === last) return;
-    if (step === 1) play('gallop'); else if (step === 2) play('snap'); else if (step === 3) { play('leg'); celebrate('leader'); }
+    if (step === 1) play('gallop'); else if (step === 2) play('snap'); else if (step === 3) celebrate('leader');
     const t = setTimeout(() => setStep(step + 1), STAGES[step]);
     return () => clearTimeout(t);
   }, [step, last]);
@@ -45,6 +45,7 @@ export function LegSummary({ view, ready, busy, onOver, chat }: { view: View; ch
     if (!done || !mine) return;
     const row = list.current?.querySelector('.me');
     row?.scrollIntoView({ block: 'nearest' });
+    if (mine.total < 0) hush();
     if (mine.total) play(mine.total > 0 ? 'won' : 'lost');
     if (mine.total >= 5) celebrate('bigwin');
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps

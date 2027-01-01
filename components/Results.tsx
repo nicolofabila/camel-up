@@ -33,7 +33,7 @@ export function Results({ view, again, leave, chat }: { view: View; chat: ReactN
     return () => clearTimeout(t);
   }, [open, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (settled) { if (sum) play(sum > 0 ? 'won' : 'lost'); if (sum >= 5) celebrate('bigwin'); return; }
+    if (settled) { if (sum < 0) hush(); if (sum) play(sum > 0 ? 'won' : 'lost'); if (sum >= 5) celebrate('bigwin'); return; }
     list.current?.querySelector('.next')?.scrollIntoView({ block: 'nearest' });
   }, [open, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = (id: string) => (id === view.you ? 'YOU' : view.players.find((p) => p.id === id)?.name ?? '?');
@@ -85,7 +85,7 @@ function Ranking({ view, again, leave, chat, name }: { view: View; again: () => 
   const ranked = [...view.players].sort((a, b) => b.coins - a.coins);
   const total = ranked.length;
   const [out, setOut] = useState(0);
-  const win = () => { play('champion'); celebrate(view.players.find((p) => p.id === view.you)?.coins === ranked[0].coins ? 'victory' : 'champion'); };
+  const win = () => celebrate(view.players.find((p) => p.id === view.you)?.coins === ranked[0].coins ? 'victory' : 'champion');
   const next = total - 1 - out;             // index in `ranked` of whoever is revealed next
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setOut(99); win(); }
