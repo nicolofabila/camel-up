@@ -1,7 +1,9 @@
+import { party, type Party } from './celebrate';
+
 let ctx: AudioContext | null = null;
 let on = true;
 export const soundOn = () => on;
-export function setSound(v: boolean) { on = v; try { localStorage.setItem('sound', v ? '1' : '0'); } catch {} }
+export function setSound(v: boolean) { on = v; if (!v) hush(); try { localStorage.setItem('sound', v ? '1' : '0'); } catch {} }
 export function initSound() {
   try { on = localStorage.getItem('sound') !== '0'; } catch {}
   const wake = () => { ctx ??= new AudioContext(); void ctx.resume(); };
@@ -17,4 +19,18 @@ export function play(name: keyof typeof TUNES) {
     o.type = 'square'; o.frequency.value = f; v.gain.setValueAtTime(name === 'turn' || name === 'champion' ? 0.09 : 0.04, t); v.gain.exponentialRampToValueAtTime(0.001, t + d);
     o.connect(v).connect(ctx.destination); o.start(t); o.stop(t + d); t += d;
   }
+}
+
+let playing: GainNode[] = [];
+/** A bigger celebration: crowds, fireworks and so on. Lasts up to five seconds. */
+export function celebrate(name: Party) {
+  if (!on || !ctx || ctx.state !== 'running' || document.hidden) return;
+  const v = party(ctx, name, ctx.currentTime + 0.02);
+  playing.push(v);
+  setTimeout(() => { playing = playing.filter((p) => p !== v); v.disconnect(); }, 8000);
+}
+/** Fades out whatever is still celebrating, for when someone skips ahead or leaves. */
+export function hush() {
+  for (const v of playing) if (ctx) { v.gain.cancelScheduledValues(ctx.currentTime); v.gain.setTargetAtTime(0, ctx.currentTime, 0.06); }
+  playing = [];
 }
