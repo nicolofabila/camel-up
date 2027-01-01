@@ -107,6 +107,7 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
   const [sound, setSoundState] = useState(true);
   const [clock, setClock] = useState(0);
   const [desk, setDesk] = useState(false);
+  const [strip, setStrip] = useState(false);
   const [hints, setHints] = useState(false);
   const taps = useRef<number[]>([]);
   // Hidden switch for the host: five quick taps on the leg title show or hide the odds, on this phone only.
@@ -122,15 +123,15 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
   const mine = view.phase === 'play' && turn.id === view.you && !moving;
   const free = mine && !room.busy;
   const tag = (id: string) => (id === view.you ? 'YOU' : players.find((p) => p.id === id)?.tag ?? '?');
-  const twoRows = count > 4;
+  const twoRows = count > 5;
   const kickable = view.host === view.you ? players.filter((p) => !p.bot && p.id !== view.you) : [];
 
   useEffect(() => { void loadSheets().then(setSheets); setSoundState(soundOn()); }, []);
   useEffect(() => {
     const fit = () => {
       const root = document.documentElement;
-      setDesk(root.classList.contains('desk'));
-      setHh(trackHalf(Number(getComputedStyle(root).getPropertyValue('--rows')) || 400, root.classList.contains('wide'), twoRows, root.classList.contains('desk')));
+      setDesk(root.classList.contains('desk')); setStrip(root.classList.contains('strip'));
+      setHh(trackHalf(Number(getComputedStyle(root).getPropertyValue('--rows')) || 400, root.classList.contains('wide'), twoRows, root.classList.contains('desk'), root.classList.contains('strip')));
     };
     fit();
     addEventListener('fit', fit);
@@ -217,6 +218,7 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
 
   const mates = openPartners(view, view.you);
   const face = (id: string | null) => players.find((p) => p.id === id);
+  const teammate = face(partnerOf(view.teams, view.you));
   // The latest move, when it was not a roll: a bet, a tile or a new team.
   const latest = shown.log[shown.log.length - 1];
   const news = latest?.who && ['leg', 'race', 'tile', 'team'].includes(latest.kind) ? latest : null;
@@ -266,7 +268,8 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
       <Btn className="roll" data-key="r" disabled={!free} sub="+1 coin" onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <div className="row duo">
         <Btn tone="cream" data-key="t" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
-        {count >= TEAM_MIN && <Btn tone="cream" data-key="p" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
+        {teammate ? <button type="button" className="ally" data-key="p" aria-label={`Your partner is ${teammate.name}. See their bets`} onClick={() => setLooking(teammate.id)}><Face p={teammate} /></button>
+          : count >= TEAM_MIN && <Btn tone="cream" data-key="p" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
       </div>
     </> : <div className="waiting" aria-live="polite">
       {moving ? null : <><span className="namely"><Face p={turn} /><b>{turn.tag}&apos;s turn</b></span>
@@ -277,29 +280,29 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
 
   return (
     <div className="race">
-      <header><h1 onClick={secretTap}>Leg {shown.leg}</h1>{count === 5 && !desk && logBtn}{chat}
+      <header><h1 onClick={secretTap}>Leg {shown.leg}</h1>{(count === 5 || strip) && !desk && logBtn}{chat}
         <button type="button" className="burger" aria-label="Menu" onClick={() => setPanel('menu')}><i /><i /><i /></button></header>
       {teaming && <button type="button" className="scrim" aria-label="Back to the board" onClick={() => setPlan(null)} />}
       <div className="top" style={desk ? undefined : { height: `calc(var(--u) * ${twoRows ? 37 : 18})` }}><div className={teaming ? 'expand' : ''}>
-        <div className="chips" style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 80)))` : `repeat(${twoRows ? 5 : teaming ? count : count + 1}, 1fr)` }}>
+        <div className={`chips ${twoRows && !desk ? 'two' : ''}`} style={{ gridTemplateColumns: desk ? `repeat(${count}, minmax(0, calc(var(--u) * 80)))` : `repeat(${twoRows ? 5 : teaming || strip || count === 5 ? count : count + 1}, 1fr)` }}>
           {players.map((p) => {
             const mate = partnerOf(view.teams, p.id);
             const bets = view.tickets.filter((t) => t.owner === p.id);
             const secret = (pile: Pile) => view.race[pile].filter((b) => b.owner === p.id).length;
             return (
               <button type="button" key={p.id} data-id={p.id}
-                aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins. ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
+                aria-label={`${p.name}, ${shown.coins[p.id] ?? p.coins} coins.${mate === view.you ? ' Your partner.' : ''} ${teaming ? `Leg bets: ${bets.map((t) => `${camelName(t.camel)} ${t.value}`).join(', ') || 'none'}. Pick as partner` : 'See their bets'}`}
                 disabled={teaming && !mates.includes(p.id)} aria-pressed={teaming ? partner === p.id : undefined}
                 onClick={() => (teaming ? setPlan({ kind: 'team', id: p.id }) : setLooking(p.id))}
                 className={`chip ${teaming ? (partner === p.id ? 'chosen' : mates.includes(p.id) ? 'open' : 'dim') : p.id === onNow ? 'on' : ''} ${p.id === view.you ? 'me' : ''}`}>
                 <span className="id"><Face p={p} /><span className="called">{desk && count < 7 && p.id !== view.you ? p.name : tag(p.id)}<b>{shown.coins[p.id] ?? p.coins}</b></span></span>
                 {teaming && <span className="tags">{bets.map((t, i) => <i key={i} className={`tag ${t.camel}`}>{t.value}</i>)}{!bets.length && <em>No bets</em>}</span>}
                 {teaming && secret('winner') + secret('loser') > 0 && <span className="tags">{(['winner', 'loser'] as Pile[]).map((pile) => secret(pile) > 0 && <i key={pile} className={`tag wide ${pile}`}>{pile[0]}{secret(pile)}</i>)}</span>}
-                {mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
+                {mate === view.you ? <em className="buddy">Partner</em> : mate && <i className="mate" title={`Partner: ${face(mate)?.name}`}><Face p={face(mate)} /></i>}
               </button>
             );
           })}
-          {count !== 5 && !teaming && !desk && logBtn}
+          {count !== 5 && !strip && !teaming && !desk && logBtn}
         </div>
         {teaming && <div className="deal">
           <p>{partner ? <>Team up with <span className="gold">{face(partner)?.name}</span>?</> : 'Pick a partner above'}</p>
@@ -345,20 +348,21 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
         const value = nextTicket(view.tickets, c);
         const rest = TICKETS.slice(view.tickets.filter((t) => t.camel === c).length + 1);
         const off = racing ? view.used.includes(c) : value === null;
+        let chip: ReactNode = null;
+        if (odds) {
+          const o = odds[c];
+          const chance = plan?.kind === 'race' ? (plan.pile === 'winner' ? o.win : o.lose) : o.first;
+          // For leg bets, green means the bet earns coins on average.
+          const good = racing ? chance >= 0.4 : value !== null && o.first * value + o.second - (1 - o.first - o.second) > 0;
+          chip = <span className={`odds ${good ? 'good' : ''}`}>{Math.round(chance * 100)}%</span>;
+        }
         const on = (plan?.kind === 'race' || plan?.kind === 'leg') && plan.camel === c;
         return (
           <button key={c} type="button" data-key={RACERS.indexOf(c) + 1} className={`card ${on ? 'on' : ''} ${off ? 'off' : ''}`} disabled={!free || off} aria-pressed={on}
             aria-label={racing ? `${camelName(c)}${off ? ', used' : ''}` : `${camelName(c)}, ${off ? 'no bets left' : `pays ${value}`}`}
             onClick={() => { setZoom(null); setPlan(plan?.kind === 'race' ? { ...plan, camel: c } : { kind: 'leg', camel: c }); }}>
             <Portrait c={c} />
-            {odds && (() => {
-              const o = odds[c];
-              const chance = plan?.kind === 'race' ? (plan.pile === 'winner' ? o.win : o.lose) : o.first;
-              // For leg bets, green means the bet earns coins on average.
-              const good = racing ? chance >= 0.4 : value !== null && o.first * value + o.second - (1 - o.first - o.second) > 0;
-              return <span className={`odds ${good ? 'good' : ''}`}>{Math.round(chance * 100)}%</span>;
-            })()}
-            {racing ? <span className="word">{off ? 'Used' : camelName(c)}</span> : off ? <span className="word">Gone</span> : <><b><Coin />{value}</b><span className="rest">{rest.length ? <><small>then</small>{rest.join(' ')}</> : 'Last'}</span></>}
+            {racing ? <span className="word">{off ? 'Used' : camelName(c)}{chip}</span> : off ? <span className="word">Gone{chip}</span> : <><b><Coin />{value}</b><span className="rest">{rest.length ? <>{chip ?? <small>then</small>}{rest.join(' ')}</> : <>{chip}Last</>}</span></>}
           </button>
         );
       })}</div>
