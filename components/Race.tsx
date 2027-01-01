@@ -217,6 +217,7 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
 
   const mates = openPartners(view, view.you);
   const face = (id: string | null) => players.find((p) => p.id === id);
+  const teammate = face(partnerOf(view.teams, view.you));
   // The latest move, when it was not a roll: a bet, a tile or a new team.
   const latest = shown.log[shown.log.length - 1];
   const news = latest?.who && ['leg', 'race', 'tile', 'team'].includes(latest.kind) ? latest : null;
@@ -266,7 +267,8 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
       <Btn className="roll" data-key="r" disabled={!free} sub="+1 coin" onClick={() => { setThrown(true); void send({ type: 'roll' }).finally(() => setThrown(false)); }}>Roll</Btn>
       <div className="row duo">
         <Btn tone="cream" data-key="t" disabled={!free} onClick={() => setPlan({ kind: 'tile', space: null, dir: 1 })}>Tile</Btn>
-        {count >= TEAM_MIN && <Btn tone="cream" data-key="p" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
+        {teammate ? <Btn tone="teal" className="ally" data-key="p" title={`Partner: ${teammate.name}`} aria-label={`Your partner is ${teammate.name}. See their bets`} onClick={() => setLooking(teammate.id)}><Face p={teammate} /></Btn>
+          : count >= TEAM_MIN && <Btn tone="cream" data-key="p" disabled={!free || !mates.length} aria-label="Team up with a player" onClick={() => setPlan({ kind: 'team', id: null })}>Team</Btn>}
       </div>
     </> : <div className="waiting" aria-live="polite">
       {moving ? null : <><span className="namely"><Face p={turn} /><b>{turn.tag}&apos;s turn</b></span>

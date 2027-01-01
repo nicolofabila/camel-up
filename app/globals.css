@@ -264,3 +264,6 @@ body { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); } body
 .side .emotes button { flex: 1; height: calc(var(--u) * 18); } .side .emotes i { width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
 .burst { position: fixed; left: 0; top: 0; z-index: 25; pointer-events: none; display: flex; align-items: center; gap: calc(var(--u) * 1); padding: calc(var(--u) * 2); background: var(--cream); border: calc(var(--u) * 1) solid var(--ink); } .burst img { width: calc(var(--u) * 11); height: calc(var(--u) * 11); image-rendering: pixelated; } .burst img:last-child { width: calc(var(--u) * 20); height: calc(var(--u) * 20); }
 @media (hover: hover) { .emotes button:hover:not(:disabled) { filter: brightness(1.25); } }
+
+/* once you have teamed up, your partner takes the Team button's place */
+.centre .ally { padding: 0 0 calc(var(--u) * 2); } .ally b { display: grid; } .ally .face { width: calc(var(--u) * 16); height: calc(var(--u) * 16); } .ally:active:not(:disabled) { padding: calc(var(--u) * 2) 0 0; }
