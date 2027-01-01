@@ -1,4 +1,4 @@
-# Dune Stack
+# Camel App
 
 An original 8-bit camel stacking and betting race for 2 to 9 players, each on their own phone. Bots can fill empty seats.
 

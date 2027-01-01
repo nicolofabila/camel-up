@@ -68,3 +68,21 @@ for camel in ('red', 'blue', 'yellow', 'green', 'pink'):
 block('podium1.png', 1, 58, 58, 'crimson', 23)
 block('podium2.png', 2, 58, 42, 'plum', 21)
 block('podium3.png', 3, 58, 30, 'teal', 19)
+
+# the rain cloud that follows whoever came last
+cloud = """
+......aaaa..........
+....aabbbbaa..aaa...
+...abbwwbbbbaabbba..
+.aabwwbbbbbbbbbbbba.
+abbbbbbbbbbbbbbbbbba
+abbbbbbbdbbbbbbdbbba
+.addbbddddbbdddddda.
+..aaaaaaaaaaaaaaaa..
+""".split()
+PAL = {'a': INK, 'b': hx('8890b8'), 'w': hx('c8d0e8'), 'd': hx('606890')}
+im = Image.new('RGBA', (20, 8))
+for y, r in enumerate(cloud):
+    for x, ch in enumerate(r):
+        if ch != '.': im.putpixel((x, y), PAL[ch])
+im.save(OUT / 'cloud.png')

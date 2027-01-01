@@ -1,5 +1,5 @@
 {
-  "name": "dune-stack",
+  "name": "camel-app",
   "private": true,
   "version": "1.0.0",
   "scripts": {

@@ -42,7 +42,7 @@ export function Lobby({ view, room, chat }: { view: View; room: Room; chat: Reac
   const share = async () => {
     const url = `${location.origin}/?room=${view.code}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Camel race', text: `Join my camel race, room ${view.code}`, url });
+      if (navigator.share) await navigator.share({ title: 'Camel App', text: `Join my camel race, room ${view.code}`, url });
       else { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     } catch (e) { if ((e as Error).name !== 'AbortError') room.setError(`Share the code ${view.code}`); }
   };

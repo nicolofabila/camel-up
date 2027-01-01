@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Dune Stack', description: 'A camel stacking and betting race for up to nine phones' };
+export const metadata: Metadata = { title: 'Camel App', applicationName: 'Camel App' };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#281848' };
 
 export default function Layout({ children }: { children: ReactNode }) {

@@ -2,45 +2,79 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { camelName, type Pile, type View } from '@/lib/engine';
 import { Btn, Coin, Face, Portrait, signed } from './bits';
+import { flyCoins } from './coins';
 import { play } from './sound';
 
+/** The finale: the winner under the finish gate, last place in the rain, and the players watching as each race bet flips. */
 export function Results({ view, again, leave, chat }: { view: View; chat: ReactNode; again: () => void; leave: () => void }) {
   const f = view.final!;
   const all = (['winner', 'loser'] as Pile[]).flatMap((pile) => f.piles[pile].map((b, i) => ({ ...b, pile, i })));
-  const [open, setOpen] = useState(0);
+  const [open, setOpen] = useState(-1);              // -1 while the winner arrives, then how many bets are face up
   const [done, setDone] = useState(false);
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLUListElement>(null), scene = useRef<HTMLDivElement>(null);
+  const settled = open >= all.length;
+  const mine = all.filter((b) => b.owner === view.you);
+  const sum = all.slice(0, Math.max(0, open)).reduce((n, b) => n + (b.owner === view.you ? b.won : 0), 0);
   useEffect(() => {
-    if (open >= all.length) return;
-    const t = setTimeout(() => { setOpen(open + 1); play(all[open].won > 0 ? 'coin' : 'step'); }, 900);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setOpen(all.length); return; }
+    play('gate');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (settled) return;
+    const t = setTimeout(() => {
+      const b = all[open], prize = b && list.current?.querySelector<HTMLElement>('.next > :last-child');
+      if (b && prize && scene.current && b.won > 0) flyCoins(scene.current, prize, b.won);
+      if (b) play(b.won > 0 ? 'coin' : 'step');
+      setOpen(open + 1);
+    }, open < 0 ? 1700 : Math.max(500, 950 - all.length * 25));
     return () => clearTimeout(t);
-  }, [open, all.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { list.current?.querySelector('.next')?.scrollIntoView({ block: 'nearest' }); }, [open]);
+  }, [open, settled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (settled) { if (sum) play(sum > 0 ? 'won' : 'lost'); return; }
+    list.current?.querySelector('.next')?.scrollIntoView({ block: 'nearest' });
+  }, [open, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = (id: string) => (id === view.you ? 'YOU' : view.players.find((p) => p.id === id)?.name ?? '?');
+  if (done) return <Ranking view={view} again={again} leave={leave} chat={chat} name={name} />;
 
-  if (!done) return (
-    <div className="results">
+  const flipped = open > 0 && !settled ? all[open - 1] : undefined;
+  const net = (id: string) => all.reduce((n, b) => n + (b.owner === id ? b.won : 0), 0);
+  const hits = all.filter((b) => b.won > 0).length;
+  return (
+    <div className="results finale">
       {chat}
-      <h1>Race over</h1>
-      <p className="gold">{camelName(f.winner)} wins, {camelName(f.loser)} is last</p>
-      <div className="stage"><Portrait c={f.winner} big /><Portrait c={f.loser} /></div>
+      <h1 className="gold bang" aria-live="polite">{camelName(f.winner)} wins!</h1>
+      <div className="gala" ref={scene} role="img" aria-label={`${camelName(f.winner)} wins the race, ${camelName(f.loser)} is last`}>
+        <i className="rays" />
+        {[0, 1, 2, 3].map((i) => <i key={i} className={`spark k${i}`} />)}
+        <i className="gate" />
+        <i className="plinth" style={{ backgroundImage: `url(/sprites/leg1-${f.winner}.png)` }}>1</i>
+        <span className="champ"><i className="crown" /><Portrait c={f.winner} /></span>
+        <span className="soggy"><i className="cloud" /><i className="rain" /><Portrait c={f.loser} /></span>
+        <div className="crowd">{view.players.map((p, i) => {
+          // Each bet gets a reaction; at the end everyone who came out ahead cheers.
+          const mood = settled ? (net(p.id) > 0 ? 'joy' : '') : flipped?.owner === p.id ? (flipped.won > 0 ? 'joy' : 'sulk') : '';
+          return <span key={mood ? `${p.id}${open}` : p.id} data-id={p.id} className={`fan ${mood}`} style={{ animationDelay: mood ? '0s' : `${(i * 0.17) % 0.7}s` }}><Face p={p} /></span>;
+        })}</div>
+      </div>
+      <div className="verdict" aria-live="polite">
+        <b className={sum > 0 ? 'up' : sum < 0 ? 'down' : ''} key={sum}>{mine.length ? `Your race bets ${signed(sum)}` : 'You made no race bets'}</b>
+        <span className="gold">{!settled ? `${camelName(f.loser)} came last` : all.length ? `${hits} of ${all.length} bets came true` : 'Nobody bet on the race'}</span>
+      </div>
       <ul className="scroll" ref={list}>
         {(['winner', 'loser'] as Pile[]).map((pile) => [
-          <li key={pile} className={`pilehead ${pile}`}>{pile} pile</li>,
+          <li key={pile} className={`pilehead ${pile}`}><span>Race {pile}</span><Portrait c={f[pile]} /><span>{camelName(f[pile])}</span></li>,
           !f.piles[pile].length && <li key={pile + '0'} className="rowcard"><i>No bets</i></li>,
           ...all.map((b, k) => b.pile === pile && (
-            <li key={k} className={`rowcard tall ${k < open ? (b.won > 0 ? 'right' : 'wrong') : k === open ? 'next' : ''}`}>
+            <li key={k} className={`rowcard tall ${b.owner === view.you ? 'own' : ''} ${k < open ? (b.won > 0 ? 'right' : 'wrong') : k === open ? 'next' : ''}`}>
               <b>{b.i + 1}</b><Face p={view.players.find((p) => p.id === b.owner)} /><span className="who">{name(b.owner)}</span>
-              {k < open ? <><Portrait c={b.camel} /><b className={b.won > 0 ? 'up' : 'down'}>{signed(b.won)}</b></> : <><i className="back" /><span className="gold">{k === open ? 'Next' : ''}</span></>}
+              {k < open ? <><span className="turned"><Portrait c={b.camel} /></span><b className={b.won > 0 ? 'up' : 'down'}>{signed(b.won)}</b></> : <><i className="back" /><span className="gold">{k === open ? '?' : ''}</span></>}
             </li>
           )),
         ])}
       </ul>
-      <Btn tone={open >= all.length ? 'gold' : 'dark'} onClick={() => { setDone(true); }}>{open >= all.length ? 'Final ranking' : 'Skip'}</Btn>
+      <Btn tone={settled ? 'gold' : 'dark'} onClick={() => (settled ? setDone(true) : setOpen(all.length))}>{settled ? 'Final ranking' : 'Skip'}</Btn>
     </div>
   );
-
-  return <Ranking view={view} again={again} leave={leave} chat={chat} name={name} />;
 }
 
 /** Counts up from last place. The podium rises third, second, then the winner after a drum roll. */

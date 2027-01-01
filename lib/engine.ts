@@ -39,6 +39,10 @@ export type LogEntry = {
 };
 export type ChatLine = { id: number; who: string; name: string; face: number; text: string; at: number };
 export const CHAT_MAX = 80;
+export const EMOTES = ['laugh', 'groan', 'shock', 'cry', 'rage', 'love'] as const;
+export type Emote = (typeof EMOTES)[number];
+export type Reaction = { id: number; who: string; name: string; face: number; emote: Emote; at: number };
+export const REACT_GAP = 700;
 export type RaceBet = { owner: string; camel: Racer };
 export type Ticket = { owner: string; camel: Racer; value: number };
 export type RollEvent = {
@@ -58,7 +62,7 @@ export type State = {
   timer: 0 | 30 | 60; players: Player[]; turn: number; turnAt: number; phaseAt: number; leg: number;
   board: Board; dice: Rolled[]; tiles: Tile[]; tickets: Ticket[]; race: Record<Pile, RaceBet[]>; teams: [string, string][];
   events: RollEvent[]; nextEvent: number; log: LogEntry[]; summary: Summary | null; final: Final | null;
-  chat: ChatLine[];
+  chat: ChatLine[]; reacts: Reaction[];
 };
 
 export type Action =
@@ -72,6 +76,7 @@ export type Action =
   | { type: 'tile'; space: number; dir: 1 | -1 }
   | { type: 'team'; id: string }
   | { type: 'chat'; text: string }
+  | { type: 'react'; emote: Emote }
   | { type: 'ready' }
   | { type: 'nudge' }
   | { type: 'again' }
@@ -188,7 +193,7 @@ export function createRoom(code: string, id: string, token: string, rawName: unk
   return {
     v: 0, code, phase: 'lobby', host: id, timer: 30, players: [newPlayer(id, token, name, [], null)],
     turn: 0, turnAt: now, phaseAt: now, leg: 0, board: emptyBoard(), dice: [], tiles: [], tickets: [],
-    race: { winner: [], loser: [] }, teams: [], events: [], nextEvent: 1, log: [], summary: null, final: null, chat: [],
+    race: { winner: [], loser: [] }, teams: [], events: [], nextEvent: 1, log: [], summary: null, final: null, chat: [], reacts: [],
   };
 }
 
@@ -350,6 +355,13 @@ export function act(s: State, playerId: string, a: Action, now: number, rng: Rng
       if (s.chat.some((c) => c.who === p.id && now - c.at < 700)) fail('One message at a time');
       s.chat.push({ id: (s.chat.at(-1)?.id ?? 0) + 1, who: p.id, name: p.name, face: p.face, text, at: now });
       if (s.chat.length > 40) s.chat.shift();
+      return;
+    }
+    case 'react': {
+      if (!EMOTES.includes(a.emote)) fail('Unknown reaction');
+      const past = s.reacts ?? [];                      // rooms opened before reactions existed have none
+      if (past.some((r) => r.who === p.id && now - r.at < REACT_GAP)) fail('One reaction at a time');
+      s.reacts = [...past, { id: (past.at(-1)?.id ?? 0) + 1, who: p.id, name: p.name, face: p.face, emote: a.emote, at: now }].slice(-20);
       return;
     }
     case 'ready':
