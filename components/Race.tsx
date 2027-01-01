@@ -14,7 +14,7 @@ import { arrange, DENSITY, drawCamels, drawTrack, geometry, loadSheets, W, type 
 import { Emotes } from './Reactions';
 import { payOut } from './coins';
 import { LegSummary } from './LegSummary';
-import { play, setSound, soundOn } from './sound';
+import { play, setSound, soundOn, testSound } from './sound';
 
 type Shown = { board: Board; dice: Rolled[]; last: { player: string; camel: RollEvent['camel']; n: number } | null; leg: number; coins: Record<string, number>; log: View['log'] };
 type Plan = { kind: 'leg'; camel: Racer } | { kind: 'race'; pile: Pile; camel: Racer | null } | { kind: 'tile'; space: number | null; dir: 1 | -1 } | { kind: 'team'; id: string | null } | null;
@@ -105,6 +105,7 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
   const [panel, setPanel] = useState<'log' | 'menu' | 'rules' | 'kick' | null>(null);
   const [looking, setLooking] = useState<string | null>(null);
   const [sound, setSoundState] = useState(true);
+  const [heard, setHeard] = useState('');
   const [clock, setClock] = useState(0);
   const [desk, setDesk] = useState(false);
   const [strip, setStrip] = useState(false);
@@ -398,7 +399,9 @@ export function Race({ view, room, onOver, chat, corner }: { view: View; chat: R
       </Sheet>}
       {panel === 'menu' && <Sheet title={`Room ${view.code}`} close={() => setPanel(null)}>
         <Btn tone="cream" onClick={() => setPanel('rules')}>How to play</Btn>
-        <Btn tone="cream" onClick={() => { setSound(!sound); setSoundState(!sound); }}>Sound {sound ? 'on' : 'off'}</Btn>
+        <Btn tone="cream" onClick={() => { setSound(!sound); setSoundState(!sound); setHeard(''); }}>Sound {sound ? 'on' : 'off'}</Btn>
+        {sound && <Btn tone="dark" onClick={() => void testSound().then((ok) => setHeard(ok ? 'Playing now. Nothing? Turn your volume up.' : 'Your browser is blocking sound. Reload, then tap again.'))}>Test sound</Btn>}
+        {heard && <p className="lilac" role="status">{heard}</p>}
         {kickable.length > 0 && <Btn tone="dark" onClick={() => setPanel('kick')}>Kick a player</Btn>}
         <Btn tone="red" onClick={() => { if (confirm('Leave the race? A bot will take your place.')) void room.send({ type: 'leave' }); }}>Leave race</Btn>
       </Sheet>}
